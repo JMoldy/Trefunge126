@@ -1,0 +1,593 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<title>Trefunge-98 IDE</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:100%;height:100%;overflow:hidden;font-family:"Cascadia Code","Fira Code","Consolas",monospace}
+#app{display:flex;flex-direction:column;height:100vh;overflow:hidden;
+  background:var(--bg0);color:var(--text);font-size:13px}
+
+/* ── buttons ── */
+button{font-family:inherit;cursor:pointer;border-radius:var(--btn-radius,3px);
+  border:1px solid var(--btn-border);background:var(--btn-bg);color:var(--text);
+  padding:3px 9px;font-size:0.85em;transition:background .1s}
+button:hover:not(:disabled){background:var(--btn-hover)}
+button.active{background:var(--active-bg);color:var(--active-text);border-color:var(--active-border)}
+button.danger{background:var(--danger-bg);color:var(--danger-text);border-color:var(--danger-border)}
+button.danger:hover:not(:disabled){background:var(--danger-hover)}
+button.small{padding:2px 5px;font-size:0.78em}
+button:disabled{opacity:0.38;cursor:default}
+input[type=text],input[type=number]{font-family:inherit}
+
+/* ── layout ── */
+#topbar{display:flex;align-items:center;gap:4px;padding:4px 8px;
+  background:var(--bg2);border-bottom:1px solid var(--border);flex-wrap:wrap;flex-shrink:0}
+#middle{display:flex;flex:1;overflow:hidden;min-height:0}
+#stackpanel{width:170px;background:var(--bg1);border-right:1px solid var(--border);
+  overflow-y:auto;padding:8px 6px;flex-shrink:0}
+#gridcol{flex:1;display:flex;flex-direction:column;overflow:hidden;min-width:0}
+#gridnav{display:flex;align-items:center;gap:4px;padding:3px 8px;
+  background:var(--bg2);border-bottom:1px solid var(--border);flex-wrap:wrap;flex-shrink:0;font-size:0.78em}
+#gridwrap{flex:1;overflow:hidden;position:relative;background:var(--bg1)}
+canvas#grid{position:absolute;top:0;left:0;outline:none}
+#bottom{height:140px;background:var(--bg2);border-top:1px solid var(--border);
+  display:flex;overflow:hidden;flex-shrink:0;flex-direction:column}
+#bottomrow{display:flex;flex:1;overflow:hidden}
+#bpPasteModal{display:none;position:fixed;inset:0;background:rgba(0,0,0,0.6);z-index:10000;align-items:center;justify-content:center;}
+#bpPasteModal.open{display:flex;}
+#bpPasteBox{background:var(--bg2);border:1px solid var(--border);border-radius:4px;padding:12px;display:flex;flex-direction:column;gap:8px;width:420px;max-width:90vw;}
+#bpPasteBox label{font-size:0.82em;color:var(--text-dim);}
+#bpPasteTA{width:100%;height:160px;resize:vertical;background:var(--input-bg);border:1px solid var(--border);color:var(--text);font-family:monospace;font-size:0.85em;padding:6px;border-radius:3px;box-sizing:border-box;}
+#bpPasteTA:focus{outline:1px solid var(--accent);}
+#bpPasteNameIn{width:100%;background:var(--input-bg);border:1px solid var(--border);color:var(--text);font-family:inherit;font-size:0.85em;padding:4px 6px;border-radius:3px;box-sizing:border-box;}
+#bpPasteNameIn:focus{outline:1px solid var(--accent);}
+#bpPasteBtns{display:flex;gap:6px;justify-content:flex-end;}
+#bottomhandle{height:5px;background:transparent;cursor:ns-resize;flex-shrink:0;border-top:2px solid var(--border);}
+#bottomhandle:hover,#bottomhandle.dragging{background:var(--accent);}
+#outpane{flex:2;display:flex;flex-direction:column;padding:4px 8px;gap:3px;}
+#inpane{flex:1;display:flex;flex-direction:column;padding:4px 8px;gap:3px;min-width:200px}
+#outbox{flex:1;overflow:auto;background:var(--input-bg);border:1px solid var(--border);border-radius:var(--btn-radius,3px);padding:4px 6px}
+#outpre{margin:0;font-size:0.85em;color:var(--out-color);white-space:pre-wrap;line-height:1.4em;font-family:inherit}
+#inbuf{flex:1;overflow:auto;background:var(--input-bg);border:1px solid var(--border);border-radius:var(--btn-radius,3px);
+  padding:3px 5px;font-size:0.78em;color:var(--in-color);white-space:pre-wrap;word-break:break-all;font-family:inherit}
+#inrow{display:flex;gap:4px;align-items:center}
+#inline{flex:1;background:var(--input-bg);border:1px solid var(--border);color:var(--text);
+  padding:2px 6px;border-radius:var(--btn-radius,3px);font-size:0.78em;outline:none;font-family:inherit}
+.sep{width:1px;height:18px;background:var(--border);flex-shrink:0}
+.label{font-size:0.69em;color:var(--lbl-color);letter-spacing:1px;text-transform:uppercase}
+#modebadge{font-size:0.78em;padding:1px 7px;border-radius:2px}
+#statustext{font-size:0.69em;color:var(--text-muted);margin-left:auto}
+.numbox{background:var(--input-bg);border:1px solid var(--btn-border);color:var(--text);
+  border-radius:var(--btn-radius,3px);padding:2px 4px;font-size:0.85em;font-family:inherit;outline:none}
+
+/* ── stack panel ── */
+.ipblock{margin-bottom:10px;padding-left:6px;border-left:2px solid #333}
+.iptitle{font-size:0.69em;line-height:1.4em;margin-bottom:3px}
+.iptitle-btn{background:none;border:none;padding:0;cursor:pointer;text-align:left;font-family:inherit;font-size:inherit;line-height:inherit;color:inherit;display:block;width:100%;border-radius:2px;}
+.iptitle-btn:hover{text-decoration:underline;text-decoration-style:dotted;}
+.stacklabel{color:var(--stack-lbl);font-size:0.69em}
+.stackrow{font-size:0.69em;color:var(--stack-val);padding-left:4px;line-height:1.6em}
+.stackidx{color:var(--stack-idx);margin-right:4px}
+.stackch{color:var(--stack-ch);margin-left:3px}
+
+/* ── right sidebar ── */
+#rightsidebar{display:flex;flex-direction:row;flex-shrink:0}
+.rpanelwrap{display:flex;flex-direction:row;flex-shrink:0}
+.rhandle{width:5px;background:var(--border);cursor:col-resize;flex-shrink:0}
+.rhandle:hover{background:var(--text-dim)}
+.rpanel{background:var(--bg1);border-left:1px solid var(--border);overflow-y:auto;
+  padding:8px 6px;flex-shrink:0;overflow-x:hidden}
+.rpanel.closed{width:0!important;padding:0;overflow:hidden;border:none}
+.rhandle.closed{display:none}
+#tabstrip{width:22px;background:var(--bg2);border-left:1px solid var(--border);
+  display:flex;flex-direction:column;flex-shrink:0}
+.vtab{flex:1;cursor:pointer;display:flex;align-items:center;justify-content:center;
+  border-bottom:1px solid var(--border);user-select:none;transition:background .1s;max-height:100px}
+.vtab:last-child{border-bottom:none}
+.vtab:hover{background:var(--btn-hover)}
+.vtab.open{background:var(--tab-open-bg)}
+.vtab span{writing-mode:vertical-rl;text-orientation:mixed;transform:rotate(180deg);
+  font-size:0.69em;color:var(--vtab-text);letter-spacing:2px;text-transform:uppercase;white-space:nowrap}
+.vtab.open span{color:var(--vtab-open-text)}
+
+/* ── bp cards ── */
+.bpcard{margin-bottom:10px;border:1px solid var(--border);border-radius:var(--btn-radius,3px);padding:6px}
+.bprow{display:flex;align-items:center;gap:3px;margin-bottom:2px}
+.bpname{color:var(--text-dim);font-size:0.78em;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bpcount{font-size:0.69em;color:var(--text-muted)}
+.bppaste{width:100%;margin-top:4px;font-size:0.78em}
+canvas.bpcanvas{display:block;margin:3px 0;border:1px solid var(--border);max-height:80px;overflow:hidden}
+#bpPopup{display:none;position:fixed;background:var(--bg2);border:1px solid var(--accent);border-radius:4px;padding:10px;z-index:8000;max-width:360px;min-width:180px;box-shadow:0 4px 20px rgba(0,0,0,0.5);pointer-events:auto;}
+#bpPopup.open{display:block;}
+#bpPopupTitle{font-size:0.82em;font-weight:bold;color:var(--text);margin-bottom:5px;}
+#bpPopupDesc{width:100%;box-sizing:border-box;background:var(--input-bg);border:1px solid var(--border);color:var(--text);font-family:inherit;font-size:0.75em;padding:3px 5px;border-radius:3px;resize:vertical;min-height:36px;max-height:80px;margin-bottom:6px;}
+#bpPopupDesc:focus{outline:1px solid var(--accent);}
+#bpPopupCanvases{display:flex;flex-direction:column;gap:4px;max-height:400px;overflow-y:auto;}
+.phdr{color:var(--phdr-color);font-size:0.78em;font-weight:bold;letter-spacing:2px;
+  margin-bottom:6px;text-transform:uppercase;display:flex;align-items:center;gap:6px;flex-shrink:0}
+
+/* ── ascii chart ── */
+.ascii-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:2px;margin-bottom:8px}
+.ascii-cell{background:var(--cell-bg);border:1px solid var(--border);border-radius:var(--btn-radius,2px);
+  padding:2px 3px;font-size:0.69em;text-align:center;cursor:default}
+.ascii-cell.printable{cursor:pointer}
+.ascii-cell.printable:hover{background:var(--active-bg);border-color:var(--active-border)}
+.ascii-cell .acode{color:var(--text-dim);font-size:0.85em;display:block}
+.ascii-cell .achar{color:var(--text);font-size:1.1em;display:block;line-height:1.3em}
+.ctrl-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:3px;margin-bottom:8px}
+.ctrl-cell{background:var(--cell-bg);border:1px solid var(--border);border-radius:var(--btn-radius,3px);
+  padding:3px 4px;display:flex;align-items:center;gap:4px}
+.ctrl-info{flex:1;min-width:0}
+.ctrl-dec{color:var(--text-dim);font-size:0.69em}
+.ctrl-name{color:var(--text-dim);font-size:0.78em;font-weight:bold}
+
+/* ── quick reference ── */
+.ref-section{margin-bottom:10px}
+.ref-title{color:var(--ref-title);font-size:0.69em;font-weight:bold;letter-spacing:1px;
+  text-transform:uppercase;margin-bottom:4px;padding-bottom:2px;border-bottom:1px solid var(--border)}
+.ref-row{display:flex;align-items:flex-start;gap:5px;padding:2px 0;font-size:0.78em;line-height:1.4em}
+.ref-char{color:var(--ref-char);min-width:14px;text-align:center;flex-shrink:0;font-weight:bold}
+.ref-desc{color:var(--text)}
+
+/* ── options ── */
+.opt-row{display:flex;align-items:center;gap:6px;padding:4px 0;font-size:0.85em}
+.opt-label{color:var(--text);min-width:80px;font-size:0.85em}
+.opt-note{font-size:0.69em;color:var(--text-muted);line-height:1.4em;padding:0 0 6px 0}
+.theme-grid{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-bottom:8px}
+.theme-btn{padding:5px 4px;font-size:0.72em;text-align:center;cursor:pointer;
+  border:1px solid var(--border);border-radius:var(--btn-radius,3px);
+  background:var(--btn-bg);color:var(--text);transition:background .1s;user-select:none}
+.theme-btn:hover{background:var(--btn-hover)}
+.theme-btn.active{border-color:var(--active-border);box-shadow:0 0 0 1px var(--active-border)}
+
+/* ── misc ── */
+#clearconfirm{display:none;gap:3px;align-items:center}
+
+/* ══════════════════════════════════
+   WINDOWS CLASSIC special overrides
+   ══════════════════════════════════ */
+[data-theme="win98"] button{
+  border-radius:0;border-width:2px;border-style:outset;border-color:#dfdfdf;
+  box-shadow:inset 1px 1px #ffffff88,inset -1px -1px #00000022}
+[data-theme="win98"] button.active{border-style:inset;
+  box-shadow:inset 1px 1px #00000033,inset -1px -1px #ffffff88}
+[data-theme="win98"] button:hover:not(:disabled){background:#d8d8d8}
+[data-theme="win98"] .phdr{background:#000080;color:#fff;padding:3px 6px;
+  margin:-8px -6px 8px -6px;letter-spacing:1px}
+[data-theme="win98"] .ascii-cell,.ascii-cell.printable,[data-theme="win98"] .ctrl-cell{border-radius:0}
+[data-theme="win98"] .bpcard{border-radius:0}
+[data-theme="win98"] #outbox,[data-theme="win98"] #inbuf,[data-theme="win98"] #inline{border-radius:0;border:2px inset #888}
+[data-theme="win98"] .rpanel{border-width:2px;border-style:inset}
+[data-theme="win98"] .rhandle{width:4px;background:#888}
+[data-theme="win98"] .theme-btn{border-radius:0;border-style:outset;border-width:2px;border-color:#dfdfdf}
+[data-theme="win98"] .theme-btn.active{border-style:inset}
+/* ── Find/Jump bar ── */
+#findbar{display:none;align-items:center;gap:5px;padding:3px 8px;background:var(--bg2);
+  border-bottom:1px solid var(--border);font-size:0.8em;flex-shrink:0;flex-wrap:wrap}
+#findbar.open{display:flex}
+#findbar input[type=text]{background:var(--input-bg);border:1px solid var(--border);color:var(--text);
+  padding:2px 6px;border-radius:3px;width:90px;font-family:monospace}
+#findbar input[type=text]:focus{outline:1px solid var(--accent)}
+#findMatchCount{color:var(--text-muted);font-size:0.85em;min-width:60px}
+/* ── Trace viewer panel ── */
+#traceViewer{display:none;position:fixed;background:var(--bg1);border:1px solid var(--accent);
+  border-radius:4px;z-index:7500;box-shadow:0 4px 24px rgba(0,0,0,0.6);
+  width:560px;max-width:96vw;max-height:65vh;flex-direction:column}
+#traceViewer.open{display:flex}
+#traceViewerHdr{display:flex;align-items:center;gap:6px;padding:6px 10px;
+  background:var(--bg2);border-bottom:1px solid var(--border);cursor:move;flex-shrink:0;user-select:none}
+#traceViewerHdr span{flex:1;font-size:0.85em;font-weight:bold;color:var(--text-dim)}
+#traceTable{overflow-y:auto;flex:1;font-size:0.72em;font-family:monospace}
+#traceTable table{width:100%;border-collapse:collapse}
+#traceTable th{position:sticky;top:0;background:var(--bg2);color:var(--text-muted);
+  padding:3px 6px;text-align:left;border-bottom:1px solid var(--border);font-weight:normal}
+#traceTable td{padding:2px 6px;border-bottom:1px solid color-mix(in srgb,var(--border) 40%,transparent);
+  color:var(--text-dim);white-space:nowrap}
+#traceTable tr:hover td{background:var(--bg2)}
+.trc-pop{color:#f88}.trc-push{color:#8f8}.trc-dir{color:#fa8}.trc-full{color:var(--ref-char);font-style:italic}
+/* ── Breakpoint config popup ── */
+#bpConfig{display:none;position:fixed;background:var(--bg2);border:1px solid var(--accent);
+  border-radius:4px;padding:12px;z-index:9000;width:310px;box-shadow:0 4px 20px rgba(0,0,0,0.6)}
+#bpConfig.open{display:block}
+#bpConfig h4{margin:0 0 8px;font-size:0.82em;color:var(--text-dim)}
+#bpConfig label{display:flex;align-items:center;gap:5px;font-size:0.78em;margin-bottom:4px;color:var(--text)}
+#bpConfig input[type=text],#bpConfig input[type=number]{background:var(--input-bg);border:1px solid var(--border);
+  color:var(--text);padding:2px 5px;border-radius:3px;width:75px;font-family:monospace;font-size:0.9em}
+#bpConfig select{background:var(--input-bg);border:1px solid var(--border);color:var(--text);
+  padding:2px 4px;border-radius:3px;font-size:0.85em}
+.bpcfg-section{border-top:1px solid var(--border);margin-top:8px;padding-top:5px;
+  font-size:0.72em;color:var(--text-muted);margin-bottom:3px}
+/* ── Trace dump modal ── */
+
+/* ── TURT panel ── */
+#turtPanel{display:none;position:fixed;background:var(--bg1);border:1px solid var(--accent);
+  border-radius:4px;z-index:7400;box-shadow:0 4px 24px rgba(0,0,0,0.6);flex-direction:column;
+  top:60px;right:20px;width:520px;max-width:96vw;}
+#turtPanel.open{display:flex}
+#turtHdr{display:flex;align-items:center;gap:6px;padding:6px 10px;
+  background:var(--bg2);border-bottom:1px solid var(--border);cursor:move;flex-shrink:0;user-select:none}
+#turtHdr span{flex:1;font-size:0.85em;font-weight:bold;color:var(--text-dim)}
+#turtCanvas{display:block;background:#000;width:100%;image-rendering:pixelated}
+#turtControls{display:flex;gap:6px;padding:5px 8px;background:var(--bg2);
+  border-top:1px solid var(--border);align-items:center;font-size:0.78em;flex-shrink:0}
+#traceDumpModal{display:none;position:fixed;inset:0;background:rgba(0,0,0,0.6);z-index:10500;
+  align-items:center;justify-content:center}
+#traceDumpModal.open{display:flex}
+#traceDumpBox{background:var(--bg2);border:1px solid var(--border);border-radius:4px;
+  padding:14px;width:480px;max-width:92vw;display:flex;flex-direction:column;gap:8px}
+#traceDumpTA{width:100%;height:220px;resize:vertical;background:var(--input-bg);border:1px solid var(--border);
+  color:var(--text);font-family:monospace;font-size:0.78em;padding:6px;border-radius:3px;box-sizing:border-box}
+/* ── Program tab bar ── */
+#programtabbar{display:flex;align-items:stretch;background:var(--bg0);border-bottom:1px solid var(--border);overflow-x:auto;flex-shrink:0;min-height:26px}
+.ptab{display:flex;align-items:center;gap:5px;padding:2px 10px 2px 8px;font-size:0.78em;cursor:pointer;border-right:1px solid var(--border);color:var(--text-muted);white-space:nowrap;user-select:none;min-width:0}
+.ptab:hover{background:var(--bg1);color:var(--text)}
+.ptab.active{background:var(--bg2);color:var(--text);border-bottom:2px solid var(--accent);margin-bottom:-1px}
+.ptab-name{max-width:120px;overflow:hidden;text-overflow:ellipsis}
+.ptab-close{color:var(--text-muted);font-size:0.82em;padding:0 2px;border-radius:2px;line-height:1;flex-shrink:0}
+.ptab-close:hover{color:var(--danger-text);background:var(--danger-bg)}
+.ptab-add{background:transparent;border:none;color:var(--text-muted);font-size:1em;cursor:pointer;padding:2px 9px;align-self:stretch;border-right:1px solid var(--border)}
+.ptab-add:hover{color:var(--text);background:var(--bg1)}
+</style>
+</head>
+<body>
+<div id="celltooltip" style="position:fixed;display:none;background:var(--bg2);border:1px solid var(--border);color:var(--text);padding:3px 8px;border-radius:3px;font-size:0.75em;font-family:monospace;pointer-events:none;z-index:9999;white-space:nowrap;"></div>
+<div id="app">  <div id="topbar">
+    <span id="appTitle" style="font-weight:bold;font-size:1.1em;letter-spacing:2px;margin-right:2px"></span>
+    <span id="modebadge">EDIT</span>
+    <div class="sep"></div>
+    <button id="btnStep">⏭ Step</button>
+    <button id="btnWalk">▶ Walk</button>
+    <button id="btnRun">⏩ Run</button>
+    <button id="btnReset" class="danger">⏹ Reset</button>
+    <div class="sep"></div>
+    <span class="label">Spd</span>
+    <input type="number" id="speedInput" min="1" max="9999" value="8" class="numbox"
+      style="width:50px" title="Steps per second (Walk mode)"/>
+    <span class="label">/s</span>
+    <div class="sep"></div>
+    <label style="display:flex;align-items:center;gap:4px;font-size:0.85em;cursor:pointer;user-select:none"
+      title="Checked = fresh copy each run. Unchecked = keep runtime p-writes between runs.">
+      <input type="checkbox" id="chkRunReset" checked style="cursor:pointer"/>
+      Run reset
+    </label>
+    <label style="display:flex;align-items:center;gap:4px;font-size:0.85em;cursor:pointer;user-select:none"
+      title="Record stack/direction history per IP during execution">
+      <input type="checkbox" id="chkTrace" style="cursor:pointer"/>
+      Trace
+    </label>
+    <div class="sep"></div>
+    <span class="label">Write</span>
+    <span id="writedirs"></span>
+    <button id="btnAuto" class="small">AUTO</button>
+    <div class="sep"></div>
+    <span id="edittools" style="display:flex;gap:4px;align-items:center">
+      <button id="btnLoad">⬇ Load</button>
+      <input id="fileInput" type="file" accept=".b98,.json,.txt" style="display:none"/>
+      <span id="clearwrap" style="display:flex;gap:3px;align-items:center">
+        <button id="btnClear" class="danger">🗑 Clear</button>
+        <span id="clearconfirm">
+          <span style="font-size:0.78em;color:var(--danger-text)">Sure?</span>
+          <button id="btnClearYes" class="danger small">Yes</button>
+          <button id="btnClearNo" class="small">No</button>
+        </span>
+      </span>
+      <button id="btnExportB98">⬆ .b98</button>
+      <button id="btnExportJSON">⬆ .json</button>
+    </span>
+    <span id="statustext">tick:0 | ips:0</span>
+  </div>
+
+  <div id="middle">
+    <div id="stackpanel">
+      <div class="phdr" style="margin-bottom:6px">Stack
+        <button class="small" style="margin-left:auto;font-size:0.7em" id="btnTraceDumpOpen" title="Dump trace logs">💾</button>
+      </div>
+      <div id="stackcontent"></div>
+    </div>
+
+    <div id="gridcol">
+      <div id="programtabbar"></div>
+      <div id="gridnav">
+        <span class="label">Z</span>
+        <button id="btnZm" class="small">◀</button>
+        <span id="vzlabel" style="width:22px;text-align:center;color:var(--text-dim)">0</span>
+        <button id="btnZp" class="small">▶</button>
+        <div class="sep" style="height:14px"></div>
+        <button id="btnX10m" class="small">⇤</button>
+        <button id="btnX1m"  class="small">←</button>
+        <button id="btnY10m" class="small">⇡</button>
+        <button id="btnY1m"  class="small">↑</button>
+        <span id="xylabel" style="color:var(--text-muted);min-width:55px;text-align:center">0,0</span>
+        <button id="btnY1p"  class="small">↓</button>
+        <button id="btnY10p" class="small">⇣</button>
+        <button id="btnX1p"  class="small">→</button>
+        <button id="btnX10p" class="small">⇥</button>
+        <button id="btnHome" class="small" title="Home (0,0,0)">⌂</button>
+        <button id="btnUndo" class="small" title="Undo (Ctrl+Z)" disabled>↩</button>
+        <button id="btnRedo" class="small" title="Redo (Ctrl+Y)" disabled>↪</button>
+        <button id="btnGoto" class="small" title="Find / Jump to (Ctrl+F)">🔍</button>
+        <div class="sep" style="height:14px"></div>
+        <button id="btnFlowGhost" class="small" title="Flow ghost: preview IP paths from hovered cell">↝</button>
+        <button id="btnHotpath" class="small" title="Hotpath heatmap: colour cells by visit frequency">🔥</button>
+        <button id="btnPgFlash" class="small" title="p/g flash: pulse cells touched by put/get instructions">p/g</button>
+        <div style="flex:1"></div>
+        <span id="sellabel" style="font-size:0.69em;color:var(--text-muted)"></span>
+        <button id="btnDesel" class="small">Desel</button>
+        <button id="btnCopyBP" class="small" disabled>📋 Copy</button>
+        <button id="btnDelSel" class="small danger" disabled>🗑 Del</button>
+      </div>
+      <!-- Find / Jump bar -->
+      <div id="findbar">
+        <label style="display:flex;align-items:center;gap:4px">
+          <input type="radio" name="findmode" id="fmFind" checked> Find char
+        </label>
+        <label style="display:flex;align-items:center;gap:4px">
+          <input type="radio" name="findmode" id="fmJump"> Jump to XYZ
+        </label>
+        <div class="sep" style="height:14px"></div>
+        <!-- Find mode -->
+        <span id="findCharGroup" style="display:flex;align-items:center;gap:4px">
+          <input type="text" id="findCharIn" maxlength="1" placeholder="char" style="width:44px">
+          <button class="small" id="btnFindPrev">◀</button>
+          <button class="small" id="btnFindNext">▶</button>
+          <span id="findMatchCount">no matches</span>
+        </span>
+        <!-- Jump mode -->
+        <span id="findJumpGroup" style="display:none;align-items:center;gap:4px">
+          <input type="text" id="jumpX" placeholder="x" style="width:44px">
+          <input type="text" id="jumpY" placeholder="y" style="width:44px">
+          <input type="text" id="jumpZ" placeholder="z" style="width:44px">
+          <button class="small" id="btnJumpGo">Go</button>
+        </span>
+        <div style="flex:1"></div>
+        <button class="small" id="btnFindClose">✕</button>
+      </div>
+      <div id="gridwrap"><canvas id="grid" tabindex="0"></canvas></div>
+    </div>
+
+    <div id="rightsidebar">
+      <div class="rpanelwrap" id="wrap-bp">
+        <div class="rhandle" id="handle-bp"></div>
+        <div class="rpanel" id="panel-bp" style="width:200px">
+          <div class="phdr">📋 Blueprints
+            <span style="display:flex;gap:3px;margin-left:auto">
+              <button class="small" id="btnBPPaste" title="Paste text as blueprint">📝</button>
+              <button class="small" id="btnBPImport" title="Import blueprints">⬇</button>
+              <button class="small" id="btnBPExport" title="Export blueprints">⬆</button>
+              <input id="bpFileInput" type="file" accept=".json" style="display:none"/>
+            </span>
+          </div>
+          <div id="bpcontent"></div>
+        </div>
+      </div>
+      <div class="rpanelwrap" id="wrap-ascii">
+        <div class="rhandle" id="handle-ascii"></div>
+        <div class="rpanel closed" id="panel-ascii" style="width:270px">
+          <div class="phdr">📊 ASCII Chart</div>
+          <div id="asciicontent"></div>
+        </div>
+      </div>
+      <div class="rpanelwrap" id="wrap-ref">
+        <div class="rhandle" id="handle-ref"></div>
+        <div class="rpanel closed" id="panel-ref" style="width:250px">
+          <div class="phdr">📖 Quick Ref</div>
+          <div id="refcontent"></div>
+        </div>
+      </div>
+      <div class="rpanelwrap" id="wrap-opts">
+        <div class="rhandle" id="handle-opts"></div>
+        <div class="rpanel closed" id="panel-opts" style="width:230px">
+          <div class="phdr">⚙ Options</div>
+          <div id="optscontent">
+            <div class="ref-section">
+              <div class="ref-title">Fungeoid</div>
+              <div style="display:flex;gap:4px;margin-bottom:4px">
+                <button id="btnDims1" class="small" style="flex:1">1D</button>
+                <button id="btnDims2" class="small" style="flex:1">2D</button>
+                <button id="btnDims3" class="small active" style="flex:1">3D</button>
+              </div>
+              <div class="opt-note" id="dimsNote">
+                <b>3D — Trefunge-98:</b> g/p pop (z,y,x); { } save 3-component offset; h/l work; ? picks from 6 dirs; \f separates z-planes on load.
+              </div>
+            </div>
+            <div class="ref-section">
+              <div class="ref-title">Funge-Space</div>
+              <label class="opt-row" style="cursor:pointer;gap:8px">
+                <input type="checkbox" id="chkNegSpace" style="cursor:pointer;accent-color:var(--accent)"/>
+                <span class="opt-label" style="min-width:unset">Allow negative coords</span>
+              </label>
+              <div class="opt-note">When enabled: cursor, viewport, and g/p can reach negative x/y/z. When disabled: coordinates clamp to 0 and the shake animation fires at edges.</div>
+              <label class="opt-row" style="cursor:pointer;gap:8px;margin-top:6px">
+                <input type="checkbox" id="chkFlowGhost" style="cursor:pointer;accent-color:var(--accent)"/>
+                <span class="opt-label" style="min-width:unset">↝ Flow ghost lines</span>
+              </label>
+              <div class="opt-note">Hover over <b>&gt;&lt;^v</b> to see ghost trace lines. Branches (<b>|_</b>) show solid (non-zero) and dashed (zero) paths. Also toggleable via ↝ in the nav bar.</div>
+              <label class="opt-row" style="cursor:pointer;gap:8px;margin-top:6px">
+                <input type="checkbox" id="chkHotpath" style="cursor:pointer;accent-color:var(--accent)"/>
+                <span class="opt-label" style="min-width:unset">🔥 Hotpath heatmap</span>
+              </label>
+              <div class="opt-note">Overlays a log-scaled glow on cells proportional to how often each IP has visited them during the current run. Only visible in Run/Walk mode.</div>
+              <div style="display:flex;gap:12px;margin-top:4px;margin-left:4px;font-size:0.82em;color:var(--text-muted)">
+                <label style="display:flex;align-items:center;gap:4px;cursor:pointer"><input type="radio" name="hotpathMode" id="hpMono" checked style="accent-color:var(--accent)"> Orange (monochrome)</label>
+                <label style="display:flex;align-items:center;gap:4px;cursor:pointer"><input type="radio" name="hotpathMode" id="hpIpColor" style="accent-color:var(--accent)"> Match IP colour</label>
+              </div>
+              <label class="opt-row" style="cursor:pointer;gap:8px;margin-top:6px">
+                <input type="checkbox" id="chkPgFlash" style="cursor:pointer;accent-color:var(--accent)" checked/>
+                <span class="opt-label" style="min-width:unset">p/g flash</span>
+              </label>
+              <div class="opt-note">Briefly pulses the target cell when a <b>p</b> (put, blue) or <b>g</b> (get, yellow) instruction fires, showing which memory addresses are being accessed.</div>
+            </div>
+            <div class="ref-section">
+              <div class="ref-title">UI Scale</div>
+              <div class="opt-row">
+                <span class="opt-label">Scale</span>
+                <input type="range" id="optUIScale" min="75" max="150" value="115"
+                  style="flex:1;accent-color:var(--accent)"/>
+                <span id="optUIScaleLabel" style="font-size:0.85em;color:var(--text-dim);width:36px">115%</span>
+              </div>
+              <div class="opt-note">Scales all UI chrome — topbar, panels, text.</div>
+            </div>
+            <div class="ref-section">
+              <div class="ref-title">Grid Cell Size</div>
+              <div class="opt-row">
+                <span class="opt-label">Cell px</span>
+                <input type="range" id="optCellSize" min="12" max="36" value="20"
+                  style="flex:1;accent-color:var(--accent)"/>
+                <span id="optCellSizeLabel" style="font-size:0.85em;color:var(--text-dim);width:24px">20</span>
+              </div>
+              <div class="opt-note">Zooms the editor grid independently of UI scale.</div>
+            </div>
+            <div class="ref-section">
+              <div class="ref-title">Autosave</div>
+              <div class="opt-note" id="autosaveInfo">Saves to browser localStorage every ~1.5s during editing. Restores automatically on page load.</div>
+              <label style="display:flex;align-items:center;gap:6px;margin-top:6px"><input type="checkbox" id="autosaveEnabled" checked onchange="_autosaveEnabled=this.checked;if(!this.checked){clearTimeout(_autosaveTimer);_autosaveTimer=null;}document.getElementById('autosaveInfo').textContent=this.checked?'Autosave enabled.':'Autosave disabled — use Save now to save manually.'"> Enable autosave</label>
+              <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap">
+                <button class="small" onclick="(()=>{try{localStorage.setItem(AUTOSAVE_KEY,autosaveSerialize());_showAutosaveFlash();}catch(e){alert('Save failed: '+e);}})()">💾 Save now</button>
+                <button class="small danger" onclick="if(confirm('Clear autosave? Your current work will not be lost until you reload.')){clearAutosave();document.getElementById('autosaveInfo').textContent='Autosave cleared.';}">🗑 Clear save</button>
+              </div>
+            </div>
+            <div class="ref-section">
+              <div class="ref-title">Theme</div>
+              <div class="theme-grid" id="themeGrid"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div id="tabstrip">
+        <div class="vtab open" id="tab-bp"    onclick="togglePanel('bp')">   <span>📋 Blueprints</span></div>
+        <div class="vtab"      id="tab-ascii" onclick="togglePanel('ascii')"><span>📊 ASCII</span></div>
+        <div class="vtab"      id="tab-ref"   onclick="togglePanel('ref')">  <span>📖 Reference</span></div>
+        <div class="vtab"      id="tab-opts"  onclick="togglePanel('opts')"> <span>⚙ Options</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="bottom">
+    <div id="bottomhandle"></div>
+    <div id="bottomrow">
+    <div id="inpane">
+      <div style="display:flex;align-items:center;gap:6px">
+        <span class="label">Input Buffer</span>
+        <span id="inbuflabel" style="font-size:0.69em;color:var(--text-muted)">idle</span>
+        <button id="btnClearIn" class="small danger">✕ Clear</button>
+      </div>
+      <div id="inbuf"></div>
+      <div id="inrow">
+        <input id="inline" type="text" placeholder="Append line to input buffer…"/>
+        <button id="btnSend">+ Send</button>
+      </div>
+    </div>
+    <div id="outpane">
+      <div style="display:flex;align-items:center;gap:8px">
+        <span class="label">Output</span>
+        <button id="btnClearOut" class="small">Clear</button>
+        <button id="btnCopyOut" class="small">📋 Copy</button>
+      </div>
+      <div id="outbox"><pre id="outpre"></pre></div>
+    </div>
+    </div>
+  </div>
+</div>
+
+<div id="bpPasteModal">
+  <div id="bpPasteBox">
+    <div style="font-weight:bold;font-size:0.9em;color:var(--text)">📝 Paste text as blueprint</div>
+    <label>Name
+      <input id="bpPasteNameIn" type="text" placeholder="Blueprint name…"/>
+    </label>
+    <label>Code (paste here)
+      <textarea id="bpPasteTA" placeholder="Paste Befunge code here…" spellcheck="false"></textarea>
+    </label>
+    <div id="bpPasteBtns">
+      <button id="btnBPPasteCancel" class="small">Cancel</button>
+      <button id="btnBPPasteOK">Add Blueprint</button>
+    </div>
+  </div>
+</div>
+<div id="bpPopup">
+  <div id="bpPopupTitle"></div>
+  <textarea id="bpPopupDesc" placeholder="Description (optional)…"></textarea>
+  <div id="bpPopupCanvases"></div>
+</div>
+<div id="traceViewer">
+  <div id="traceViewerHdr">
+    <span id="traceViewerTitle">Trace — IP #0</span>
+    <button class="small" id="btnTraceDump" title="Export trace">💾 Dump</button>
+    <button class="small" id="btnTraceClear" title="Clear this IP's trace log">🗑</button>
+    <button class="small" id="btnTraceClose">✕</button>
+  </div>
+  <div id="traceTable"><table>
+    <thead><tr>
+      <th>Tick</th><th>XYZ</th><th>Instr</th><th>Popped</th><th>Pushed</th><th>Dir Δ</th>
+    </tr></thead>
+    <tbody id="traceBody"></tbody>
+  </table></div>
+</div>
+
+<div id="bpConfig">
+  <h4 id="bpConfigTitle">Breakpoint @ 0,0,0</h4>
+  <div class="bpcfg-section">CONDITIONS (all must match if set)</div>
+  <label><input type="checkbox" id="bpCondVel"> Velocity
+    <input type="number" id="bpVelDx" placeholder="dx" style="width:38px">
+    <input type="number" id="bpVelDy" placeholder="dy" style="width:38px">
+    <input type="number" id="bpVelDz" placeholder="dz" style="width:38px">
+  </label>
+  <label><input type="checkbox" id="bpCondTop"> Top of stack =
+    <input type="number" id="bpTopVal" style="width:60px">
+  </label>
+  <label><input type="checkbox" id="bpCondTick"> Tick
+    <select id="bpTickOp"><option value="<">&lt;</option><option value=">">&gt;</option><option value="=">=</option></select>
+    <input type="number" id="bpTickVal" style="width:60px">
+  </label>
+  <div class="bpcfg-section">ACTIONS</div>
+  <label><input type="checkbox" id="bpActBreak" checked> Pause execution</label>
+  <label><input type="checkbox" id="bpActLog"> Log only (no pause)</label>
+  <label><input type="checkbox" id="bpActFullDump"> Force full stack dump in trace</label>
+  <label><input type="checkbox" id="bpActTrace"> Toggle trace for IP
+    <select id="bpTraceTarget"><option value="hit">this IP</option><option value="all">all IPs</option></select>
+    <select id="bpTraceDir"><option value="1">ON</option><option value="0">OFF</option></select>
+  </label>
+  <label><input type="checkbox" id="bpActInject"> Inject stack (CSV, pushed L→R):
+    <input type="text" id="bpInjectVals" placeholder="1,2,3" style="width:120px">
+  </label>
+  <div style="display:flex;gap:5px;margin-top:8px">
+    <button class="small danger" id="btnBpDelete">Delete</button>
+    <button class="small" id="btnBpDisable">Disable</button>
+    <div style="flex:1"></div>
+    <button class="small" id="btnBpClose">Close</button>
+  </div>
+</div>
+
+<div id="traceDumpModal">
+  <div id="traceDumpBox">
+    <div style="font-size:0.85em;color:var(--text-dim)">Trace dump — select IPs to include:</div>
+    <div id="traceDumpIpSel" style="display:flex;gap:8px;flex-wrap:wrap;font-size:0.82em"></div>
+    <textarea id="traceDumpTA" readonly></textarea>
+    <div style="display:flex;gap:6px">
+      <button id="btnTraceDumpCopy">📋 Copy</button>
+      <button id="btnTraceDumpSave">💾 Save JSON</button>
+      <div style="flex:1"></div>
+      <button id="btnTraceDumpClose" class="small">Close</button>
+    </div>
+  </div>
+</div>
+
+<div id="turtPanel">
+  <div id="turtHdr">
+    <span>TURT — Turtle Graphics</span>
+    <button class="small" id="btnTurtClear" style="font-size:0.75em">Clear</button>
+    <button class="small" id="btnTurtClose" style="font-size:0.75em">Close</button>
+  </div>
+  <canvas id="turtCanvas" width="500" height="400"></canvas>
+  <div id="turtControls">
+    <span style="color:var(--text-muted)">pos: <span id="turtPos">0, 0</span></span>
+    <span style="color:var(--text-muted)">heading: <span id="turtHeading">0</span>deg</span>
+    <span style="color:var(--text-muted)">pen: <span id="turtPen">down</span></span>
+  </div>
+</div>
+<!-- BUNDLE_SCRIPTS -->
+
+</body>
+</html>

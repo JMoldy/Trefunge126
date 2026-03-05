@@ -1,0 +1,379 @@
+
+// ── App state · Tabs · Undo · Execution control ──────────
+// Requires: funge-space.js, interpreter.js
+
+/* ═══════════════════════════════════════════════════════════
+   APP STATE
+   ═══════════════════════════════════════════════════════════ */
+let editSpace=new FungeSpace();
+
+/* ═══════════════════════════════════════════════════════════
+   UNDO / REDO
+   Each entry: {deltas:[{x,y,z,from,to}]}
+   undoPtr points to the next slot to undo (i.e. top of stack)
+   ═══════════════════════════════════════════════════════════ */
+const UNDO_LIMIT=200;
+let undoStack=[],undoPtr=-1; // undoPtr = index of last committed action
+let _pendingDeltas=null;      // deltas accumulating for current typing burst
+let _burstTimer=null;         // timer to commit burst on idle
+
+function _commitPending(){
+  if(!_pendingDeltas||!_pendingDeltas.length){_pendingDeltas=null;return;}
+  // Trim redo history
+  undoStack.splice(undoPtr+1);
+  undoStack.push({deltas:_pendingDeltas});
+  if(undoStack.length>UNDO_LIMIT)undoStack.shift();
+  undoPtr=undoStack.length-1;
+  _pendingDeltas=null;
+}
+function _flushBurst(){clearTimeout(_burstTimer);_burstTimer=null;_commitPending();}
+
+// Call this instead of editSpace.set() for undoable edits
+function updateUndoButtons(){
+  const u=document.getElementById('btnUndo'),r=document.getElementById('btnRedo');
+  if(u)u.disabled=undoPtr<0;
+  if(r)r.disabled=undoPtr>=undoStack.length-1;
+}
+function _pushToStack(deltas){
+  undoStack.splice(undoPtr+1);
+  undoStack.push({deltas});
+  if(undoStack.length>UNDO_LIMIT)undoStack.shift();
+  undoPtr=undoStack.length-1;
+  updateUndoButtons();
+}
+// grouping=true: merge into current burst (typing); false: commit immediately (paste, delete-sel, load)
+function undoableSet(x,y,z,code,grouping=false){
+  const from=editSpace.get(x,y,z);
+  editSpace.set(x,y,z,code);
+  if(from===code)return; // no change
+  if(!grouping){
+    _flushBurst();
+    _pushToStack([{x,y,z,from,to:code}]);
+  }else{
+    if(!_pendingDeltas)_pendingDeltas=[];
+    _pendingDeltas.push({x,y,z,from,to:code});
+    clearTimeout(_burstTimer);
+    _burstTimer=setTimeout(_flushBurst,600);
+  }
+}
+function _commitPending(){
+  if(!_pendingDeltas||!_pendingDeltas.length){_pendingDeltas=null;return;}
+  _pushToStack(_pendingDeltas);
+  _pendingDeltas=null;
+}
+function _flushBurst(){clearTimeout(_burstTimer);_burstTimer=null;_commitPending();}
+function undoableClear(){
+  _flushBurst();
+  const deltas=[];
+  editSpace.data.forEach((code,k)=>{const[x,y,z]=k.split('|').map(Number);deltas.push({x,y,z,from:code,to:32});});
+  editSpace.data.clear();editSpace._b=null;
+  if(!deltas.length)return;
+  _pushToStack(deltas);
+}
+function undoableLoad(text,dims){
+  _flushBurst();
+  const before=new Map(editSpace.data);
+  editSpace.load(text,dims);
+  const after=new Map(editSpace.data);
+  const deltas=[];
+  const allKeys=new Set([...before.keys(),...after.keys()]);
+  allKeys.forEach(k=>{const bv=before.get(k)??32,av=after.get(k)??32;if(bv!==av){const[x,y,z]=k.split('|').map(Number);deltas.push({x,y,z,from:bv,to:av});}});
+  if(deltas.length)_pushToStack(deltas);
+}
+function doUndo(){
+  _flushBurst();
+  if(undoPtr<0)return;
+  const{deltas}=undoStack[undoPtr];
+  deltas.slice().reverse().forEach(d=>editSpace.set(d.x,d.y,d.z,d.from));
+  undoPtr--;
+  updateUndoButtons();refresh();
+}
+function doRedo(){
+  _flushBurst();
+  if(undoPtr>=undoStack.length-1)return;
+  undoPtr++;
+  const{deltas}=undoStack[undoPtr];
+  deltas.forEach(d=>editSpace.set(d.x,d.y,d.z,d.to));
+  updateUndoButtons();refresh();
+}
+let interp=null,execMode='idle',itvId=null,appMode='edit',speed=8,runReset=true;
+let traceGlobal=false;
+let breakpoints=[];let _bpNextId=0;
+let _traceViewerIpId=null;
+let findMatches=[],findIdx=0,findChar=null;
+let vx=0,vy=0,vz=0,cursorX=null,cursorY=null,cursorZ=null;
+let selSet=new Set(),blueprints=[];
+
+/* ═══════════════════════════════════════════════════════════
+   PROGRAM TABS
+   Per-tab: editSpace, interp, execMode, appMode, cursor/viewport,
+            selSet, undo, find, breakpoints, trace, I/O
+   Shared: blueprints, cellSize, theme, negSpace, fungeDims
+   ═══════════════════════════════════════════════════════════ */
+class Tab{
+  constructor(name='Program 1'){
+    this.name=name;
+    this.editSpace=new FungeSpace();
+    this.interp=null;this.execMode='idle';this.appMode='edit';
+    this.cursorX=null;this.cursorY=null;this.cursorZ=null;
+    this.vx=0;this.vy=0;this.vz=0;
+    this.selSet=new Set();
+    this.undoStack=[];this.undoPtr=-1;this._pendingDeltas=null;
+    this.findChar=null;this.findMatches=[];this.findIdx=0;
+    this.breakpoints=[];this._bpNextId=0;
+    this.traceGlobal=false;
+    this._lastOutputLen=0;
+    this.inputLine='';this.outputText='';
+  }
+}
+let tabs=[new Tab()];
+let activeTabIdx=0;
+// Point initial globals at the first tab's state
+editSpace=tabs[0].editSpace;
+
+function _saveTab(i){
+  _flushBurst();
+  const t=tabs[i];
+  t.editSpace=editSpace;t.interp=interp;t.execMode=execMode;t.appMode=appMode;
+  t.cursorX=cursorX;t.cursorY=cursorY;t.cursorZ=cursorZ;
+  t.vx=vx;t.vy=vy;t.vz=vz;
+  t.selSet=selSet;
+  t.undoStack=undoStack;t.undoPtr=undoPtr;t._pendingDeltas=_pendingDeltas;
+  t.findChar=findChar;t.findMatches=findMatches;t.findIdx=findIdx;
+  t.breakpoints=breakpoints;t._bpNextId=_bpNextId;
+  t.traceGlobal=traceGlobal;
+  t._lastOutputLen=_lastOutputLen;
+  t.inputLine=document.getElementById('inline').value;
+  if(interp)t.outputText=interp.output;
+}
+function _loadTab(i){
+  const t=tabs[i];
+  editSpace=t.editSpace;interp=t.interp;execMode=t.execMode;appMode=t.appMode;
+  cursorX=t.cursorX;cursorY=t.cursorY;cursorZ=t.cursorZ;
+  vx=t.vx;vy=t.vy;vz=t.vz;
+  selSet=t.selSet;
+  undoStack=t.undoStack;undoPtr=t.undoPtr;_pendingDeltas=t._pendingDeltas;_burstTimer=null;
+  findChar=t.findChar;findMatches=t.findMatches;findIdx=t.findIdx;
+  breakpoints=t.breakpoints;_bpNextId=t._bpNextId;
+  traceGlobal=t.traceGlobal;
+  _lastOutputLen=t._lastOutputLen;
+  document.getElementById('inline').value=t.inputLine;
+  document.getElementById('chkTrace').checked=traceGlobal;
+  // Restore output display
+  const pre=document.getElementById('outpre');
+  pre.textContent=interp?interp.output:t.outputText;
+}
+function switchTab(i){
+  if(i===activeTabIdx)return;
+  stopInterval();
+  _saveTab(activeTabIdx);
+  activeTabIdx=i;
+  _loadTab(i);
+  renderTabBar();updateUndoButtons();
+  // Close find bar between tabs to avoid stale state
+  document.getElementById('findbar').classList.remove('open');
+  refresh();
+}
+function newTab(){
+  stopInterval();_saveTab(activeTabIdx);
+  const t=new Tab(`Program ${tabs.length+1}`);
+  tabs.push(t);activeTabIdx=tabs.length-1;
+  // Prime globals from new tab
+  editSpace=t.editSpace;interp=null;execMode='idle';appMode='edit';
+  cursorX=null;cursorY=null;cursorZ=null;vx=0;vy=0;vz=0;
+  selSet=new Set();undoStack=[];undoPtr=-1;_pendingDeltas=null;_burstTimer=null;
+  findChar=null;findMatches=[];findIdx=0;
+  breakpoints=[];_bpNextId=0;traceGlobal=false;_lastOutputLen=0;
+  document.getElementById('inline').value='';
+  document.getElementById('outpre').textContent='';
+  document.getElementById('chkTrace').checked=false;
+  renderTabBar();updateUndoButtons();refresh();triggerAutosave();
+}
+function closeTab(i){
+  if(tabs.length===1)return;
+  stopInterval();
+  tabs.splice(i,1);
+  if(activeTabIdx>=tabs.length)activeTabIdx=tabs.length-1;
+  else if(activeTabIdx>i)activeTabIdx--;
+  _loadTab(activeTabIdx);
+  renderTabBar();updateUndoButtons();refresh();triggerAutosave();
+}
+function renderTabBar(){
+  const bar=document.getElementById('programtabbar');
+  bar.innerHTML='';
+  tabs.forEach((t,i)=>{
+    const div=document.createElement('div');
+    div.className='ptab'+(i===activeTabIdx?' active':'');
+    div.ondblclick=e=>{e.stopPropagation();const n=prompt('Rename tab:',t.name);if(n){t.name=n;if(i===activeTabIdx)tabs[activeTabIdx].name=n;renderTabBar();}};
+    div.onclick=e=>{if(e.detail===1)switchTab(i);};
+    const nm=document.createElement('span');nm.className='ptab-name';nm.textContent=t.name;
+    div.appendChild(nm);
+    if(tabs.length>1){
+      const x=document.createElement('span');x.className='ptab-close';x.textContent='✕';
+      x.title='Close tab';
+      x.onclick=e=>{e.stopPropagation();if(confirm(`Close "${t.name}"?`))closeTab(i);};
+      div.appendChild(x);
+    }
+    bar.appendChild(div);
+  });
+  const add=document.createElement('button');add.className='ptab-add';add.textContent='+';add.title='New program tab';
+  add.onclick=newTab;bar.appendChild(add);
+}
+let showFlowGhost=false;
+let showHotpath=false;
+let hotpathIpColor=false;
+let showPgFlash=true;
+let _hoverCell=null;
+let fungeDims=3; // 1=Unefunge, 2=Befunge, 3=Trefunge
+let negSpace=false; // allow negative funge-space coordinates in editor
+const panels={bp:{open:true,width:200},ascii:{open:false,width:270},ref:{open:false,width:250},opts:{open:false,width:230}};
+let cellSize=20,uiScale=1.15;
+let currentThemeKey='ocean';
+let TC={}; // canvas theme colors — set by applyTheme()
+
+let shakeFrames=0,shakeOffset={x:0,y:0};
+const SHAKE=[4,-4,3,-3,2,-2,1,-1,0];
+function triggerShake(){shakeFrames=SHAKE.length;requestAnimationFrame(shakeStep);}
+function shakeStep(){if(shakeFrames<=0){shakeOffset={x:0,y:0};drawGrid();return;}shakeOffset={x:SHAKE[SHAKE.length-shakeFrames],y:0};shakeFrames--;drawGrid();requestAnimationFrame(shakeStep);}
+
+const EDGE_PAD=5;
+// Teleport viewport to centre on an IP (called from stack panel click)
+function gotoIP(x,y,z){
+  const minV=negSpace?-1e9:0;
+  vx=Math.max(minV,x-Math.floor(cols/2));
+  vy=Math.max(minV,y-Math.floor(rows/2));
+  vz=negSpace?z:Math.max(0,z);
+  canvas.focus();refresh();
+}
+function followCursor(){
+  if(cursorX===null)return;
+  const minV=negSpace?-1e9:0;
+  if(cursorX<vx+EDGE_PAD)        vx=Math.max(minV,cursorX-EDGE_PAD);
+  if(cursorX>vx+cols-1-EDGE_PAD) vx=cursorX-(cols-1-EDGE_PAD);
+  if(cursorY<vy+EDGE_PAD)        vy=Math.max(minV,cursorY-EDGE_PAD);
+  if(cursorY>vy+rows-1-EDGE_PAD) vy=cursorY-(rows-1-EDGE_PAD);
+  if(cursorZ!==vz)               vz=negSpace?cursorZ:Math.max(0,cursorZ);
+}
+
+const WRITE_DIRS=[
+  {label:'→',dx:1,dy:0,dz:0},{label:'←',dx:-1,dy:0,dz:0},
+  {label:'↓',dx:0,dy:1,dz:0},{label:'↑',dx:0,dy:-1,dz:0},
+  {label:'↘',dx:1,dy:1,dz:0},{label:'↗',dx:1,dy:-1,dz:0},
+  {label:'↙',dx:-1,dy:1,dz:0},{label:'↖',dx:-1,dy:-1,dz:0},
+  {label:'⊕z',dx:0,dy:0,dz:1},{label:'⊖z',dx:0,dy:0,dz:-1},
+];
+const AUTO_DIR_MAP={62:{dx:1,dy:0,dz:0},60:{dx:-1,dy:0,dz:0},118:{dx:0,dy:1,dz:0},94:{dx:0,dy:-1,dz:0},104:{dx:0,dy:0,dz:1},108:{dx:0,dy:0,dz:-1}};
+let wDir=WRITE_DIRS[0],autoDir=false,autoDirStringPaused=false,autoDirSkipNext=false;
+
+editSpace.load('"Hello, World!">:#,_@', fungeDims);
+
+/* ═══════════════════════════════════════════════════════════
+   APPLY THEME
+   ═══════════════════════════════════════════════════════════ */
+function applyTheme(key){
+  currentThemeKey=key;
+  const t=THEMES[key];
+  const root=document.documentElement;
+  for(const[k,v]of Object.entries(t.vars)) root.style.setProperty(k,v);
+  TC=t.c;
+  document.body.dataset.theme=t.special||'';
+  // update title
+  const titleEl=document.getElementById('appTitle');
+  titleEl.innerHTML=`<span style="color:${t.titleMain}">TREFUNGE</span><span style="color:${t.titleSub}">-98</span>`;
+  // update theme grid selection
+  document.querySelectorAll('.theme-btn').forEach(b=>{
+    b.classList.toggle('active',b.dataset.themeKey===key);
+  });
+  refresh();
+}
+
+/* ═══════════════════════════════════════════════════════════
+   APPLY UI SCALE (zoom on #app)
+   ═══════════════════════════════════════════════════════════ */
+function applyUIScale(pct){
+  uiScale=pct/100;
+  const app=document.getElementById('app');
+  app.style.zoom=uiScale;
+  app.style.height=`calc(${100/uiScale}vh)`;
+  requestAnimationFrame(()=>requestAnimationFrame(resizeCanvas));
+}
+
+/* ═══════════════════════════════════════════════════════════
+   PANEL SYSTEM
+   ═══════════════════════════════════════════════════════════ */
+function togglePanel(id){panels[id].open=!panels[id].open;applyPanelStates();resizeCanvas();}
+function applyPanelStates(){
+  for(const[id,p]of Object.entries(panels)){
+    const panel=document.getElementById('panel-'+id);
+    const handle=document.getElementById('handle-'+id);
+    const tab=document.getElementById('tab-'+id);
+    if(p.open){panel.classList.remove('closed');panel.style.width=p.width+'px';handle.classList.remove('closed');tab.classList.add('open');}
+    else{panel.classList.add('closed');handle.classList.add('closed');tab.classList.remove('open');}
+  }
+}
+function makeResizable(panelId){
+  const handle=document.getElementById('handle-'+panelId);
+  let resizing=false,startX=0,startW=0;
+  handle.addEventListener('mousedown',e=>{if(!panels[panelId].open)return;resizing=true;startX=e.clientX;startW=panels[panelId].width;e.preventDefault();});
+  document.addEventListener('mousemove',e=>{if(!resizing)return;panels[panelId].width=Math.max(150,Math.min(600,startW+(startX-e.clientX)));document.getElementById('panel-'+panelId).style.width=panels[panelId].width+'px';if(panelId==='bp')renderBPs();resizeCanvas();});
+  document.addEventListener('mouseup',()=>{resizing=false;});
+}
+['bp','ascii','ref','opts'].forEach(makeResizable);
+
+
+// ── Shared state object for cross-module access ──────────────
+const STATE = {
+  get editSpace(){ return editSpace; },
+  set editSpace(v){ editSpace=v; },
+  get interp(){ return interp; },
+  set interp(v){ interp=v; },
+  get execMode(){ return execMode; },
+  set execMode(v){ execMode=v; },
+  get appMode(){ return appMode; },
+  set appMode(v){ appMode=v; },
+  get speed(){ return speed; },
+  set speed(v){ speed=v; },
+  get runReset(){ return runReset; },
+  set runReset(v){ runReset=v; },
+  get traceGlobal(){ return traceGlobal; },
+  set traceGlobal(v){ traceGlobal=v; },
+  get breakpoints(){ return breakpoints; },
+  get tabs(){ return tabs; },
+  get activeTabIdx(){ return activeTabIdx; },
+  set activeTabIdx(v){ activeTabIdx=v; },
+  get findMatches(){ return findMatches; },
+  set findMatches(v){ findMatches=v; },
+  get findIdx(){ return findIdx; },
+  set findIdx(v){ findIdx=v; },
+  get findChar(){ return findChar; },
+  set findChar(v){ findChar=v; },
+  get vx(){ return vx; }, set vx(v){ vx=v; },
+  get vy(){ return vy; }, set vy(v){ vy=v; },
+  get vz(){ return vz; }, set vz(v){ vz=v; },
+  get cursorX(){ return cursorX; }, set cursorX(v){ cursorX=v; },
+  get cursorY(){ return cursorY; }, set cursorY(v){ cursorY=v; },
+  get cursorZ(){ return cursorZ; }, set cursorZ(v){ cursorZ=v; },
+  get selSet(){ return selSet; },
+  get blueprints(){ return blueprints; },
+  get fungeDims(){ return fungeDims; }, set fungeDims(v){ fungeDims=v; },
+  get negSpace(){ return negSpace; }, set negSpace(v){ negSpace=v; },
+  get showFlowGhost(){ return showFlowGhost; }, set showFlowGhost(v){ showFlowGhost=v; },
+  get showHotpath(){ return showHotpath; }, set showHotpath(v){ showHotpath=v; },
+  get hotpathIpColor(){ return hotpathIpColor; }, set hotpathIpColor(v){ hotpathIpColor=v; },
+  get showPgFlash(){ return showPgFlash; }, set showPgFlash(v){ showPgFlash=v; },
+  get cellSize(){ return cellSize; }, set cellSize(v){ cellSize=v; },
+  get uiScale(){ return uiScale; }, set uiScale(v){ uiScale=v; },
+  get currentThemeKey(){ return currentThemeKey; }, set currentThemeKey(v){ currentThemeKey=v; },
+  get TC(){ return TC; }, set TC(v){ TC=v; },
+  get panels(){ return panels; },
+  get _hoverCell(){ return _hoverCell; }, set _hoverCell(v){ _hoverCell=v; },
+  get _ghostHasStrCandidates(){ return _ghostHasStrCandidates; }, set _ghostHasStrCandidates(v){ _ghostHasStrCandidates=v; },
+  get itvId(){ return itvId; }, set itvId(v){ itvId=v; },
+  get _lastOutputLen(){ return _lastOutputLen; }, set _lastOutputLen(v){ _lastOutputLen=v; },
+  get _traceViewerIpId(){ return _traceViewerIpId; }, set _traceViewerIpId(v){ _traceViewerIpId=v; },
+  get wDir(){ return wDir; }, set wDir(v){ wDir=v; },
+  get autoDir(){ return autoDir; }, set autoDir(v){ autoDir=v; },
+  get autoDirStringPaused(){ return autoDirStringPaused; }, set autoDirStringPaused(v){ autoDirStringPaused=v; },
+  get autoDirSkipNext(){ return autoDirSkipNext; }, set autoDirSkipNext(v){ autoDirSkipNext=v; },
+};
+

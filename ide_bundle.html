@@ -1,0 +1,3157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<title>Trefunge-98 IDE</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:100%;height:100%;overflow:hidden;font-family:"Cascadia Code","Fira Code","Consolas",monospace}
+#app{display:flex;flex-direction:column;height:100vh;overflow:hidden;
+  background:var(--bg0);color:var(--text);font-size:13px}
+
+/* ── buttons ── */
+button{font-family:inherit;cursor:pointer;border-radius:var(--btn-radius,3px);
+  border:1px solid var(--btn-border);background:var(--btn-bg);color:var(--text);
+  padding:3px 9px;font-size:0.85em;transition:background .1s}
+button:hover:not(:disabled){background:var(--btn-hover)}
+button.active{background:var(--active-bg);color:var(--active-text);border-color:var(--active-border)}
+button.danger{background:var(--danger-bg);color:var(--danger-text);border-color:var(--danger-border)}
+button.danger:hover:not(:disabled){background:var(--danger-hover)}
+button.small{padding:2px 5px;font-size:0.78em}
+button:disabled{opacity:0.38;cursor:default}
+input[type=text],input[type=number]{font-family:inherit}
+
+/* ── layout ── */
+#topbar{display:flex;align-items:center;gap:4px;padding:4px 8px;
+  background:var(--bg2);border-bottom:1px solid var(--border);flex-wrap:wrap;flex-shrink:0}
+#middle{display:flex;flex:1;overflow:hidden;min-height:0}
+#stackpanel{width:170px;background:var(--bg1);border-right:1px solid var(--border);
+  overflow-y:auto;padding:8px 6px;flex-shrink:0}
+#gridcol{flex:1;display:flex;flex-direction:column;overflow:hidden;min-width:0}
+#gridnav{display:flex;align-items:center;gap:4px;padding:3px 8px;
+  background:var(--bg2);border-bottom:1px solid var(--border);flex-wrap:wrap;flex-shrink:0;font-size:0.78em}
+#gridwrap{flex:1;overflow:hidden;position:relative;background:var(--bg1)}
+canvas#grid{position:absolute;top:0;left:0;outline:none}
+#bottom{height:140px;background:var(--bg2);border-top:1px solid var(--border);
+  display:flex;overflow:hidden;flex-shrink:0;flex-direction:column}
+#bottomrow{display:flex;flex:1;overflow:hidden}
+#bpPasteModal{display:none;position:fixed;inset:0;background:rgba(0,0,0,0.6);z-index:10000;align-items:center;justify-content:center;}
+#bpPasteModal.open{display:flex;}
+#bpPasteBox{background:var(--bg2);border:1px solid var(--border);border-radius:4px;padding:12px;display:flex;flex-direction:column;gap:8px;width:420px;max-width:90vw;}
+#bpPasteBox label{font-size:0.82em;color:var(--text-dim);}
+#bpPasteTA{width:100%;height:160px;resize:vertical;background:var(--input-bg);border:1px solid var(--border);color:var(--text);font-family:monospace;font-size:0.85em;padding:6px;border-radius:3px;box-sizing:border-box;}
+#bpPasteTA:focus{outline:1px solid var(--accent);}
+#bpPasteNameIn{width:100%;background:var(--input-bg);border:1px solid var(--border);color:var(--text);font-family:inherit;font-size:0.85em;padding:4px 6px;border-radius:3px;box-sizing:border-box;}
+#bpPasteNameIn:focus{outline:1px solid var(--accent);}
+#bpPasteBtns{display:flex;gap:6px;justify-content:flex-end;}
+#bottomhandle{height:5px;background:transparent;cursor:ns-resize;flex-shrink:0;border-top:2px solid var(--border);}
+#bottomhandle:hover,#bottomhandle.dragging{background:var(--accent);}
+#outpane{flex:2;display:flex;flex-direction:column;padding:4px 8px;gap:3px;}
+#inpane{flex:1;display:flex;flex-direction:column;padding:4px 8px;gap:3px;min-width:200px}
+#outbox{flex:1;overflow:auto;background:var(--input-bg);border:1px solid var(--border);border-radius:var(--btn-radius,3px);padding:4px 6px}
+#outpre{margin:0;font-size:0.85em;color:var(--out-color);white-space:pre-wrap;line-height:1.4em;font-family:inherit}
+#inrow{display:flex}
+#inline{flex:1;background:var(--input-bg);border:1px solid var(--border);color:var(--text);
+  padding:2px 6px;border-radius:var(--btn-radius,3px);font-size:0.78em;outline:none;font-family:inherit;
+  resize:vertical;min-height:3em;max-height:12em;line-height:1.4}
+.sep{width:1px;height:18px;background:var(--border);flex-shrink:0}
+.label{font-size:0.69em;color:var(--lbl-color);letter-spacing:1px;text-transform:uppercase}
+#modebadge{font-size:0.78em;padding:1px 7px;border-radius:2px}
+#statustext{font-size:0.69em;color:var(--text-muted);margin-left:auto}
+.numbox{background:var(--input-bg);border:1px solid var(--btn-border);color:var(--text);
+  border-radius:var(--btn-radius,3px);padding:2px 4px;font-size:0.85em;font-family:inherit;outline:none}
+
+/* ── stack panel ── */
+.ipblock{margin-bottom:10px;padding-left:6px;border-left:2px solid #333}
+.iptitle{font-size:0.69em;line-height:1.4em;margin-bottom:3px}
+.iptitle-btn{background:none;border:none;padding:0;cursor:pointer;text-align:left;font-family:inherit;font-size:inherit;line-height:inherit;color:inherit;display:block;width:100%;border-radius:2px;}
+.iptitle-btn:hover{text-decoration:underline;text-decoration-style:dotted;}
+.stacklabel{color:var(--stack-lbl);font-size:0.69em}
+.stackrow{font-size:0.69em;color:var(--stack-val);padding-left:4px;line-height:1.6em}
+.stackidx{color:var(--stack-idx);margin-right:4px}
+.stackch{color:var(--stack-ch);margin-left:3px}
+
+/* ── right sidebar ── */
+#rightsidebar{display:flex;flex-direction:row;flex-shrink:0}
+.rpanelwrap{display:flex;flex-direction:row;flex-shrink:0}
+.rhandle{width:5px;background:var(--border);cursor:col-resize;flex-shrink:0}
+.rhandle:hover{background:var(--text-dim)}
+.rpanel{background:var(--bg1);border-left:1px solid var(--border);overflow-y:auto;
+  padding:8px 6px;flex-shrink:0;overflow-x:hidden}
+.rpanel.closed{width:0!important;padding:0;overflow:hidden;border:none}
+.rhandle.closed{display:none}
+#tabstrip{width:22px;background:var(--bg2);border-left:1px solid var(--border);
+  display:flex;flex-direction:column;flex-shrink:0}
+.vtab{flex:1;cursor:pointer;display:flex;align-items:center;justify-content:center;
+  border-bottom:1px solid var(--border);user-select:none;transition:background .1s;max-height:100px}
+.vtab:last-child{border-bottom:none}
+.vtab:hover{background:var(--btn-hover)}
+.vtab.open{background:var(--tab-open-bg)}
+.vtab span{writing-mode:vertical-rl;text-orientation:mixed;transform:rotate(180deg);
+  font-size:0.69em;color:var(--vtab-text);letter-spacing:2px;text-transform:uppercase;white-space:nowrap}
+.vtab.open span{color:var(--vtab-open-text)}
+
+/* ── bp cards ── */
+.bpcard{margin-bottom:10px;border:1px solid var(--border);border-radius:var(--btn-radius,3px);padding:6px}
+.bprow{display:flex;align-items:center;gap:3px;margin-bottom:2px}
+.bpname{color:var(--text-dim);font-size:0.78em;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bpcount{font-size:0.69em;color:var(--text-muted)}
+.bppaste{width:100%;margin-top:4px;font-size:0.78em}
+canvas.bpcanvas{display:block;margin:3px 0;border:1px solid var(--border);max-height:80px;overflow:hidden}
+#bpPopup{display:none;position:fixed;background:var(--bg2);border:1px solid var(--accent);border-radius:4px;padding:10px;z-index:8000;max-width:360px;min-width:180px;box-shadow:0 4px 20px rgba(0,0,0,0.5);pointer-events:auto;}
+#bpPopup.open{display:block;}
+#bpPopupTitle{font-size:0.82em;font-weight:bold;color:var(--text);margin-bottom:5px;}
+#bpPopupDesc{width:100%;box-sizing:border-box;background:var(--input-bg);border:1px solid var(--border);color:var(--text);font-family:inherit;font-size:0.75em;padding:3px 5px;border-radius:3px;resize:vertical;min-height:36px;max-height:80px;margin-bottom:6px;}
+#bpPopupDesc:focus{outline:1px solid var(--accent);}
+#bpPopupCanvases{display:flex;flex-direction:column;gap:4px;max-height:400px;overflow-y:auto;}
+.phdr{color:var(--phdr-color);font-size:0.78em;font-weight:bold;letter-spacing:2px;
+  margin-bottom:6px;text-transform:uppercase;display:flex;align-items:center;gap:6px;flex-shrink:0}
+
+/* ── ascii chart ── */
+.ascii-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:2px;margin-bottom:8px}
+.ascii-cell{background:var(--cell-bg);border:1px solid var(--border);border-radius:var(--btn-radius,2px);
+  padding:2px 3px;font-size:0.69em;text-align:center;cursor:default}
+.ascii-cell.printable{cursor:pointer}
+.ascii-cell.printable:hover{background:var(--active-bg);border-color:var(--active-border)}
+.ascii-cell .acode{color:var(--text-dim);font-size:0.85em;display:block}
+.ascii-cell .achar{color:var(--text);font-size:1.1em;display:block;line-height:1.3em}
+.ctrl-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:3px;margin-bottom:8px}
+.ctrl-cell{background:var(--cell-bg);border:1px solid var(--border);border-radius:var(--btn-radius,3px);
+  padding:3px 4px;display:flex;align-items:center;gap:4px}
+.ctrl-info{flex:1;min-width:0}
+.ctrl-dec{color:var(--text-dim);font-size:0.69em}
+.ctrl-name{color:var(--text-dim);font-size:0.78em;font-weight:bold}
+
+/* ── quick reference ── */
+.ref-section{margin-bottom:10px}
+.ref-title{color:var(--ref-title);font-size:0.69em;font-weight:bold;letter-spacing:1px;
+  text-transform:uppercase;margin-bottom:4px;padding-bottom:2px;border-bottom:1px solid var(--border)}
+.ref-row{display:flex;align-items:flex-start;gap:5px;padding:2px 0;font-size:0.78em;line-height:1.4em}
+.ref-char{color:var(--ref-char);min-width:14px;text-align:center;flex-shrink:0;font-weight:bold}
+.ref-desc{color:var(--text)}
+
+/* ── options ── */
+.opt-row{display:flex;align-items:center;gap:6px;padding:4px 0;font-size:0.85em}
+.opt-label{color:var(--text);min-width:80px;font-size:0.85em}
+.opt-note{font-size:0.69em;color:var(--text-muted);line-height:1.4em;padding:0 0 6px 0}
+.theme-grid{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-bottom:8px}
+.theme-btn{padding:5px 4px;font-size:0.72em;text-align:center;cursor:pointer;
+  border:1px solid var(--border);border-radius:var(--btn-radius,3px);
+  background:var(--btn-bg);color:var(--text);transition:background .1s;user-select:none}
+.theme-btn:hover{background:var(--btn-hover)}
+.theme-btn.active{border-color:var(--active-border);box-shadow:0 0 0 1px var(--active-border)}
+
+/* ── misc ── */
+#clearconfirm{display:none;gap:3px;align-items:center}
+
+/* ══════════════════════════════════
+   WINDOWS CLASSIC special overrides
+   ══════════════════════════════════ */
+[data-theme="win98"] button{
+  border-radius:0;border-width:2px;border-style:outset;border-color:#dfdfdf;
+  box-shadow:inset 1px 1px #ffffff88,inset -1px -1px #00000022}
+[data-theme="win98"] button.active{border-style:inset;
+  box-shadow:inset 1px 1px #00000033,inset -1px -1px #ffffff88}
+[data-theme="win98"] button:hover:not(:disabled){background:#d8d8d8}
+[data-theme="win98"] .phdr{background:#000080;color:#fff;padding:3px 6px;
+  margin:-8px -6px 8px -6px;letter-spacing:1px}
+[data-theme="win98"] .ascii-cell,.ascii-cell.printable,[data-theme="win98"] .ctrl-cell{border-radius:0}
+[data-theme="win98"] .bpcard{border-radius:0}
+[data-theme="win98"] #outbox,[data-theme="win98"] #inline{border-radius:0;border:2px inset #888}
+[data-theme="win98"] .rpanel{border-width:2px;border-style:inset}
+[data-theme="win98"] .rhandle{width:4px;background:#888}
+[data-theme="win98"] .theme-btn{border-radius:0;border-style:outset;border-width:2px;border-color:#dfdfdf}
+[data-theme="win98"] .theme-btn.active{border-style:inset}
+/* ── Find/Jump bar ── */
+#findbar{display:none;align-items:center;gap:5px;padding:3px 8px;background:var(--bg2);
+  border-bottom:1px solid var(--border);font-size:0.8em;flex-shrink:0;flex-wrap:wrap}
+#findbar.open{display:flex}
+#findbar input[type=text]{background:var(--input-bg);border:1px solid var(--border);color:var(--text);
+  padding:2px 6px;border-radius:3px;width:90px;font-family:monospace}
+#findbar input[type=text]:focus{outline:1px solid var(--accent)}
+#findMatchCount{color:var(--text-muted);font-size:0.85em;min-width:60px}
+/* ── Trace viewer panel ── */
+#traceViewer{display:none;position:fixed;background:var(--bg1);border:1px solid var(--accent);
+  border-radius:4px;z-index:7500;box-shadow:0 4px 24px rgba(0,0,0,0.6);
+  width:560px;max-width:96vw;max-height:65vh;flex-direction:column}
+#traceViewer.open{display:flex}
+#traceViewerHdr{display:flex;align-items:center;gap:6px;padding:6px 10px;
+  background:var(--bg2);border-bottom:1px solid var(--border);cursor:move;flex-shrink:0;user-select:none}
+#traceViewerHdr span{flex:1;font-size:0.85em;font-weight:bold;color:var(--text-dim)}
+#traceTable{overflow-y:auto;flex:1;font-size:0.72em;font-family:monospace}
+#traceTable table{width:100%;border-collapse:collapse}
+#traceTable th{position:sticky;top:0;background:var(--bg2);color:var(--text-muted);
+  padding:3px 6px;text-align:left;border-bottom:1px solid var(--border);font-weight:normal}
+#traceTable td{padding:2px 6px;border-bottom:1px solid color-mix(in srgb,var(--border) 40%,transparent);
+  color:var(--text-dim);white-space:nowrap}
+#traceTable tr:hover td{background:var(--bg2)}
+.trc-pop{color:#f88}.trc-push{color:#8f8}.trc-dir{color:#fa8}.trc-full{color:var(--ref-char);font-style:italic}
+/* ── Breakpoint config popup ── */
+#bpConfig{display:none;position:fixed;background:var(--bg2);border:1px solid var(--accent);
+  border-radius:4px;padding:12px;z-index:9000;width:310px;box-shadow:0 4px 20px rgba(0,0,0,0.6)}
+#bpConfig.open{display:block}
+#bpConfig h4{margin:0 0 8px;font-size:0.82em;color:var(--text-dim)}
+#bpConfig label{display:flex;align-items:center;gap:5px;font-size:0.78em;margin-bottom:4px;color:var(--text)}
+#bpConfig input[type=text],#bpConfig input[type=number]{background:var(--input-bg);border:1px solid var(--border);
+  color:var(--text);padding:2px 5px;border-radius:3px;width:75px;font-family:monospace;font-size:0.9em}
+#bpConfig select{background:var(--input-bg);border:1px solid var(--border);color:var(--text);
+  padding:2px 4px;border-radius:3px;font-size:0.85em}
+.bpcfg-section{border-top:1px solid var(--border);margin-top:8px;padding-top:5px;
+  font-size:0.72em;color:var(--text-muted);margin-bottom:3px}
+/* ── Trace dump modal ── */
+#traceDumpModal{display:none;position:fixed;inset:0;background:rgba(0,0,0,0.6);z-index:10500;
+  align-items:center;justify-content:center}
+#traceDumpModal.open{display:flex}
+#traceDumpBox{background:var(--bg2);border:1px solid var(--border);border-radius:4px;
+  padding:14px;width:480px;max-width:92vw;display:flex;flex-direction:column;gap:8px}
+#traceDumpTA{width:100%;height:220px;resize:vertical;background:var(--input-bg);border:1px solid var(--border);
+  color:var(--text);font-family:monospace;font-size:0.78em;padding:6px;border-radius:3px;box-sizing:border-box}
+/* ── Program tab bar ── */
+#programtabbar{display:flex;align-items:stretch;background:var(--bg0);border-bottom:1px solid var(--border);overflow-x:auto;flex-shrink:0;min-height:26px}
+.ptab{display:flex;align-items:center;gap:5px;padding:2px 10px 2px 8px;font-size:0.78em;cursor:pointer;border-right:1px solid var(--border);color:var(--text-muted);white-space:nowrap;user-select:none;min-width:0}
+.ptab:hover{background:var(--bg1);color:var(--text)}
+.ptab.active{background:var(--bg2);color:var(--text);border-bottom:2px solid var(--accent);margin-bottom:-1px}
+.ptab-name{max-width:120px;overflow:hidden;text-overflow:ellipsis}
+.ptab-close{color:var(--text-muted);font-size:0.82em;padding:0 2px;border-radius:2px;line-height:1;flex-shrink:0}
+.ptab-close:hover{color:var(--danger-text);background:var(--danger-bg)}
+.ptab-add{background:transparent;border:none;color:var(--text-muted);font-size:1em;cursor:pointer;padding:2px 9px;align-self:stretch;border-right:1px solid var(--border)}
+.ptab-add:hover{color:var(--text);background:var(--bg1)}
+</style>
+</head>
+<body>
+<div id="celltooltip" style="position:fixed;display:none;background:var(--bg2);border:1px solid var(--border);color:var(--text);padding:3px 8px;border-radius:3px;font-size:0.75em;font-family:monospace;pointer-events:none;z-index:9999;white-space:nowrap;"></div>
+<div id="app">  <div id="topbar">
+    <span id="appTitle" style="font-weight:bold;font-size:1.1em;letter-spacing:2px;margin-right:2px"></span>
+    <span id="modebadge">EDIT</span>
+    <div class="sep"></div>
+    <button id="btnStep">⏭ Step</button>
+    <button id="btnWalk">▶ Walk</button>
+    <button id="btnRun">⏩ Run</button>
+    <button id="btnReset" class="danger">⏹ Reset</button>
+    <div class="sep"></div>
+    <span class="label">Spd</span>
+    <input type="number" id="speedInput" min="1" max="9999" value="8" class="numbox"
+      style="width:50px" title="Steps per second (Walk mode)"/>
+    <span class="label">/s</span>
+    <div class="sep"></div>
+    <label style="display:flex;align-items:center;gap:4px;font-size:0.85em;cursor:pointer;user-select:none"
+      title="Checked = fresh copy each run. Unchecked = keep runtime p-writes between runs.">
+      <input type="checkbox" id="chkRunReset" checked style="cursor:pointer"/>
+      Run reset
+    </label>
+    <label style="display:flex;align-items:center;gap:4px;font-size:0.85em;cursor:pointer;user-select:none"
+      title="Record stack/direction history per IP during execution">
+      <input type="checkbox" id="chkTrace" style="cursor:pointer"/>
+      Trace
+    </label>
+    <div class="sep"></div>
+    <span class="label">Write</span>
+    <span id="writedirs"></span>
+    <button id="btnAuto" class="small">AUTO</button>
+    <div class="sep"></div>
+    <span id="edittools" style="display:flex;gap:4px;align-items:center">
+      <button id="btnLoad">⬇ Load</button>
+      <input id="fileInput" type="file" accept=".b98,.json,.txt" style="display:none"/>
+      <span id="clearwrap" style="display:flex;gap:3px;align-items:center">
+        <button id="btnClear" class="danger">🗑 Clear</button>
+        <span id="clearconfirm">
+          <span style="font-size:0.78em;color:var(--danger-text)">Sure?</span>
+          <button id="btnClearYes" class="danger small">Yes</button>
+          <button id="btnClearNo" class="small">No</button>
+        </span>
+      </span>
+      <button id="btnExportB98">⬆ .b98</button>
+      <button id="btnExportJSON">⬆ .json</button>
+    </span>
+    <span id="statustext">tick:0 | ips:0</span>
+  </div>
+
+  <div id="middle">
+    <div id="stackpanel">
+      <div class="phdr" style="margin-bottom:6px">Stack
+        <button class="small" style="margin-left:auto;font-size:0.7em" id="btnTraceDumpOpen" title="Dump trace logs">💾</button>
+      </div>
+      <div id="stackcontent"></div>
+    </div>
+
+    <div id="gridcol">
+      <div id="programtabbar"></div>
+      <div id="gridnav">
+        <span class="label">Z</span>
+        <button id="btnZm" class="small">◀</button>
+        <span id="vzlabel" style="width:22px;text-align:center;color:var(--text-dim)">0</span>
+        <button id="btnZp" class="small">▶</button>
+        <div class="sep" style="height:14px"></div>
+        <button id="btnX10m" class="small">⇤</button>
+        <button id="btnX1m"  class="small">←</button>
+        <button id="btnY10m" class="small">⇡</button>
+        <button id="btnY1m"  class="small">↑</button>
+        <span id="xylabel" style="color:var(--text-muted);min-width:55px;text-align:center">0,0</span>
+        <button id="btnY1p"  class="small">↓</button>
+        <button id="btnY10p" class="small">⇣</button>
+        <button id="btnX1p"  class="small">→</button>
+        <button id="btnX10p" class="small">⇥</button>
+        <button id="btnHome" class="small" title="Home (0,0,0)">⌂</button>
+        <button id="btnUndo" class="small" title="Undo (Ctrl+Z)" disabled>↩</button>
+        <button id="btnRedo" class="small" title="Redo (Ctrl+Y)" disabled>↪</button>
+        <button id="btnGoto" class="small" title="Find / Jump to (Ctrl+F)">🔍</button>
+        <div class="sep" style="height:14px"></div>
+        <button id="btnFlowGhost" class="small" title="Flow ghost: preview IP paths from hovered cell">↝</button>
+        <button id="btnHotpath" class="small" title="Hotpath heatmap: colour cells by visit frequency">🔥</button>
+        <button id="btnPgFlash" class="small" title="p/g flash: pulse cells touched by put/get instructions">p/g</button>
+        <div style="flex:1"></div>
+        <span id="sellabel" style="font-size:0.69em;color:var(--text-muted)"></span>
+        <button id="btnDesel" class="small">Desel</button>
+        <button id="btnCopyBP" class="small" disabled>📋 Copy</button>
+        <button id="btnDelSel" class="small danger" disabled>🗑 Del</button>
+      </div>
+      <!-- Find / Jump bar -->
+      <div id="findbar">
+        <label style="display:flex;align-items:center;gap:4px">
+          <input type="radio" name="findmode" id="fmFind" checked> Find char
+        </label>
+        <label style="display:flex;align-items:center;gap:4px">
+          <input type="radio" name="findmode" id="fmJump"> Jump to XYZ
+        </label>
+        <div class="sep" style="height:14px"></div>
+        <!-- Find mode -->
+        <span id="findCharGroup" style="display:flex;align-items:center;gap:4px">
+          <input type="text" id="findCharIn" maxlength="1" placeholder="char" style="width:44px">
+          <button class="small" id="btnFindPrev">◀</button>
+          <button class="small" id="btnFindNext">▶</button>
+          <span id="findMatchCount">no matches</span>
+        </span>
+        <!-- Jump mode -->
+        <span id="findJumpGroup" style="display:none;align-items:center;gap:4px">
+          <input type="text" id="jumpX" placeholder="x" style="width:44px">
+          <input type="text" id="jumpY" placeholder="y" style="width:44px">
+          <input type="text" id="jumpZ" placeholder="z" style="width:44px">
+          <button class="small" id="btnJumpGo">Go</button>
+        </span>
+        <div style="flex:1"></div>
+        <button class="small" id="btnFindClose">✕</button>
+      </div>
+      <div id="gridwrap"><canvas id="grid" tabindex="0"></canvas></div>
+    </div>
+
+    <div id="rightsidebar">
+      <div class="rpanelwrap" id="wrap-bp">
+        <div class="rhandle" id="handle-bp"></div>
+        <div class="rpanel" id="panel-bp" style="width:200px">
+          <div class="phdr">📋 Blueprints
+            <span style="display:flex;gap:3px;margin-left:auto">
+              <button class="small" id="btnBPPaste" title="Paste text as blueprint">📝</button>
+              <button class="small" id="btnBPImport" title="Import blueprints">⬇</button>
+              <button class="small" id="btnBPExport" title="Export blueprints">⬆</button>
+              <input id="bpFileInput" type="file" accept=".json" style="display:none"/>
+            </span>
+          </div>
+          <div id="bpcontent"></div>
+        </div>
+      </div>
+      <div class="rpanelwrap" id="wrap-ascii">
+        <div class="rhandle" id="handle-ascii"></div>
+        <div class="rpanel closed" id="panel-ascii" style="width:270px">
+          <div class="phdr">📊 ASCII Chart</div>
+          <div id="asciicontent"></div>
+        </div>
+      </div>
+      <div class="rpanelwrap" id="wrap-ref">
+        <div class="rhandle" id="handle-ref"></div>
+        <div class="rpanel closed" id="panel-ref" style="width:250px">
+          <div class="phdr">📖 Quick Ref</div>
+          <div id="refcontent"></div>
+        </div>
+      </div>
+      <div class="rpanelwrap" id="wrap-opts">
+        <div class="rhandle" id="handle-opts"></div>
+        <div class="rpanel closed" id="panel-opts" style="width:230px">
+          <div class="phdr">⚙ Options</div>
+          <div id="optscontent">
+            <div class="ref-section">
+              <div class="ref-title">Fungeoid</div>
+              <div style="display:flex;gap:4px;margin-bottom:4px">
+                <button id="btnDims1" class="small" style="flex:1">1D</button>
+                <button id="btnDims2" class="small" style="flex:1">2D</button>
+                <button id="btnDims3" class="small active" style="flex:1">3D</button>
+              </div>
+              <div class="opt-note" id="dimsNote">
+                <b>3D — Trefunge-98:</b> g/p pop (z,y,x); { } save 3-component offset; h/l work; ? picks from 6 dirs; \f separates z-planes on load.
+              </div>
+            </div>
+            <div class="ref-section">
+              <div class="ref-title">Funge-Space</div>
+              <label class="opt-row" style="cursor:pointer;gap:8px">
+                <input type="checkbox" id="chkNegSpace" style="cursor:pointer;accent-color:var(--accent)"/>
+                <span class="opt-label" style="min-width:unset">Allow negative coords</span>
+              </label>
+              <div class="opt-note">When enabled: cursor, viewport, and g/p can reach negative x/y/z. When disabled: coordinates clamp to 0 and the shake animation fires at edges.</div>
+              <label class="opt-row" style="cursor:pointer;gap:8px;margin-top:6px">
+                <input type="checkbox" id="chkFlowGhost" style="cursor:pointer;accent-color:var(--accent)"/>
+                <span class="opt-label" style="min-width:unset">↝ Flow ghost lines</span>
+              </label>
+              <div class="opt-note">Hover over <b>&gt;&lt;^v</b> to see ghost trace lines. Branches (<b>|_</b>) show solid (non-zero) and dashed (zero) paths. Also toggleable via ↝ in the nav bar.</div>
+              <label class="opt-row" style="cursor:pointer;gap:8px;margin-top:6px">
+                <input type="checkbox" id="chkHotpath" style="cursor:pointer;accent-color:var(--accent)"/>
+                <span class="opt-label" style="min-width:unset">🔥 Hotpath heatmap</span>
+              </label>
+              <div class="opt-note">Overlays a log-scaled glow on cells proportional to how often each IP has visited them during the current run. Only visible in Run/Walk mode.</div>
+              <div style="display:flex;gap:12px;margin-top:4px;margin-left:4px;font-size:0.82em;color:var(--text-muted)">
+                <label style="display:flex;align-items:center;gap:4px;cursor:pointer"><input type="radio" name="hotpathMode" id="hpMono" checked style="accent-color:var(--accent)"> Orange (monochrome)</label>
+                <label style="display:flex;align-items:center;gap:4px;cursor:pointer"><input type="radio" name="hotpathMode" id="hpIpColor" style="accent-color:var(--accent)"> Match IP colour</label>
+              </div>
+              <label class="opt-row" style="cursor:pointer;gap:8px;margin-top:6px">
+                <input type="checkbox" id="chkPgFlash" style="cursor:pointer;accent-color:var(--accent)" checked/>
+                <span class="opt-label" style="min-width:unset">p/g flash</span>
+              </label>
+              <div class="opt-note">Briefly pulses the target cell when a <b>p</b> (put, blue) or <b>g</b> (get, yellow) instruction fires, showing which memory addresses are being accessed.</div>
+            </div>
+            <div class="ref-section">
+              <div class="ref-title">UI Scale</div>
+              <div class="opt-row">
+                <span class="opt-label">Scale</span>
+                <input type="range" id="optUIScale" min="75" max="150" value="115"
+                  style="flex:1;accent-color:var(--accent)"/>
+                <span id="optUIScaleLabel" style="font-size:0.85em;color:var(--text-dim);width:36px">115%</span>
+              </div>
+              <div class="opt-note">Scales all UI chrome — topbar, panels, text.</div>
+            </div>
+            <div class="ref-section">
+              <div class="ref-title">Grid Cell Size</div>
+              <div class="opt-row">
+                <span class="opt-label">Cell px</span>
+                <input type="range" id="optCellSize" min="12" max="36" value="20"
+                  style="flex:1;accent-color:var(--accent)"/>
+                <span id="optCellSizeLabel" style="font-size:0.85em;color:var(--text-dim);width:24px">20</span>
+              </div>
+              <div class="opt-note">Zooms the editor grid independently of UI scale.</div>
+            </div>
+            <div class="ref-section">
+              <div class="ref-title">Autosave</div>
+              <div class="opt-note" id="autosaveInfo">Saves to browser localStorage every ~1.5s during editing. Restores automatically on page load.</div>
+              <label style="display:flex;align-items:center;gap:6px;margin-top:6px"><input type="checkbox" id="autosaveEnabled" checked onchange="_autosaveEnabled=this.checked;if(!this.checked){clearTimeout(_autosaveTimer);_autosaveTimer=null;}document.getElementById('autosaveInfo').textContent=this.checked?'Autosave enabled.':'Autosave disabled — use Save now to save manually.'"> Enable autosave</label>
+              <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap">
+                <button class="small" onclick="(()=>{try{localStorage.setItem(AUTOSAVE_KEY,autosaveSerialize());_showAutosaveFlash();}catch(e){alert('Save failed: '+e);}})()">💾 Save now</button>
+                <button class="small danger" onclick="if(confirm('Clear autosave? Your current work will not be lost until you reload.')){clearAutosave();document.getElementById('autosaveInfo').textContent='Autosave cleared.';}">🗑 Clear save</button>
+              </div>
+            </div>
+            <div class="ref-section">
+              <div class="ref-title">Theme</div>
+              <div class="theme-grid" id="themeGrid"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div id="tabstrip">
+        <div class="vtab open" id="tab-bp"    onclick="togglePanel('bp')">   <span>📋 Blueprints</span></div>
+        <div class="vtab"      id="tab-ascii" onclick="togglePanel('ascii')"><span>📊 ASCII</span></div>
+        <div class="vtab"      id="tab-ref"   onclick="togglePanel('ref')">  <span>📖 Reference</span></div>
+        <div class="vtab"      id="tab-opts"  onclick="togglePanel('opts')"> <span>⚙ Options</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="bottom">
+    <div id="bottomhandle"></div>
+    <div id="bottomrow">
+    <div id="inpane">
+      <div style="display:flex;align-items:center;gap:6px">
+        <span class="label">Input</span>
+      </div>
+      <div id="inrow">
+        <textarea id="inline" placeholder="Type input here — read on run"></textarea>
+      </div>
+    </div>
+    <div id="outpane">
+      <div style="display:flex;align-items:center;gap:8px">
+        <span class="label">Output</span>
+        <button id="btnClearOut" class="small">Clear</button>
+        <button id="btnCopyOut" class="small">📋 Copy</button>
+      </div>
+      <div id="outbox"><pre id="outpre"></pre></div>
+    </div>
+    </div>
+  </div>
+</div>
+
+<div id="bpPasteModal">
+  <div id="bpPasteBox">
+    <div style="font-weight:bold;font-size:0.9em;color:var(--text)">📝 Paste text as blueprint</div>
+    <label>Name
+      <input id="bpPasteNameIn" type="text" placeholder="Blueprint name…"/>
+    </label>
+    <label>Code (paste here)
+      <textarea id="bpPasteTA" placeholder="Paste Befunge code here…" spellcheck="false"></textarea>
+    </label>
+    <div id="bpPasteBtns">
+      <button id="btnBPPasteCancel" class="small">Cancel</button>
+      <button id="btnBPPasteOK">Add Blueprint</button>
+    </div>
+  </div>
+</div>
+<div id="bpPopup">
+  <div id="bpPopupTitle"></div>
+  <textarea id="bpPopupDesc" placeholder="Description (optional)…"></textarea>
+  <div id="bpPopupCanvases"></div>
+</div>
+<div id="traceViewer">
+  <div id="traceViewerHdr">
+    <span id="traceViewerTitle">Trace — IP #0</span>
+    <button class="small" id="btnTraceDump" title="Export trace">💾 Dump</button>
+    <button class="small" id="btnTraceClear" title="Clear this IP's trace log">🗑</button>
+    <button class="small" id="btnTraceClose">✕</button>
+  </div>
+  <div id="traceTable"><table>
+    <thead><tr>
+      <th>Tick</th><th>XYZ</th><th>Instr</th><th>Popped</th><th>Pushed</th><th>Dir Δ</th>
+    </tr></thead>
+    <tbody id="traceBody"></tbody>
+  </table></div>
+</div>
+
+<div id="bpConfig">
+  <h4 id="bpConfigTitle">Breakpoint @ 0,0,0</h4>
+  <div class="bpcfg-section">CONDITIONS (all must match if set)</div>
+  <label><input type="checkbox" id="bpCondVel"> Velocity
+    <input type="number" id="bpVelDx" placeholder="dx" style="width:38px">
+    <input type="number" id="bpVelDy" placeholder="dy" style="width:38px">
+    <input type="number" id="bpVelDz" placeholder="dz" style="width:38px">
+  </label>
+  <label><input type="checkbox" id="bpCondTop"> Top of stack =
+    <input type="number" id="bpTopVal" style="width:60px">
+  </label>
+  <label><input type="checkbox" id="bpCondTick"> Tick
+    <select id="bpTickOp"><option value="<">&lt;</option><option value=">">&gt;</option><option value="=">=</option></select>
+    <input type="number" id="bpTickVal" style="width:60px">
+  </label>
+  <div class="bpcfg-section">ACTIONS</div>
+  <label><input type="checkbox" id="bpActBreak" checked> Pause execution</label>
+  <label><input type="checkbox" id="bpActLog"> Log only (no pause)</label>
+  <label><input type="checkbox" id="bpActFullDump"> Force full stack dump in trace</label>
+  <label><input type="checkbox" id="bpActTrace"> Toggle trace for IP
+    <select id="bpTraceTarget"><option value="hit">this IP</option><option value="all">all IPs</option></select>
+    <select id="bpTraceDir"><option value="1">ON</option><option value="0">OFF</option></select>
+  </label>
+  <label><input type="checkbox" id="bpActInject"> Inject stack (CSV, pushed L→R):
+    <input type="text" id="bpInjectVals" placeholder="1,2,3" style="width:120px">
+  </label>
+  <div style="display:flex;gap:5px;margin-top:8px">
+    <button class="small danger" id="btnBpDelete">Delete</button>
+    <button class="small" id="btnBpDisable">Disable</button>
+    <div style="flex:1"></div>
+    <button class="small" id="btnBpClose">Close</button>
+  </div>
+</div>
+
+<div id="traceDumpModal">
+  <div id="traceDumpBox">
+    <div style="font-size:0.85em;color:var(--text-dim)">Trace dump — select IPs to include:</div>
+    <div id="traceDumpIpSel" style="display:flex;gap:8px;flex-wrap:wrap;font-size:0.82em"></div>
+    <textarea id="traceDumpTA" readonly></textarea>
+    <div style="display:flex;gap:6px">
+      <button id="btnTraceDumpCopy">📋 Copy</button>
+      <button id="btnTraceDumpSave">💾 Save JSON</button>
+      <div style="flex:1"></div>
+      <button id="btnTraceDumpClose" class="small">Close</button>
+    </div>
+  </div>
+</div>
+<script>
+// ── FungeSpace · Stack · IP ──────────────────────────────
+'use strict';
+class FungeSpace{
+  constructor(){this.data=new Map();this._b=null;}
+  _k(x,y,z){return z===0?`${x|0}|${y|0}`:`${x|0}|${y|0}|${z|0}`}
+  get(x,y,z){return this.data.get(this._k(x,y,z))??32}
+  set(x,y,z,v){
+    v=v|0;const k=this._k(x,y,z);
+    if(v===32){
+      if(!this.data.has(k))return;
+      this.data.delete(k);
+      // Only rescan if this cell was on a boundary edge
+      if(this._b){const b=this._b;if(x===b.x0||x===b.x1||y===b.y0||y===b.y1||z===b.z0||z===b.z1)this._b=null;}
+    }else{
+      this.data.set(k,v);
+      // Expand bounds if needed — no rescan necessary
+      if(!this._b){/* will be computed on next getBounds */}
+      else{const b=this._b;if(x<b.x0)b.x0=x;if(x>b.x1)b.x1=x;if(y<b.y0)b.y0=y;if(y>b.y1)b.y1=y;if(z<b.z0)b.z0=z;if(z>b.z1)b.z1=z;}
+    }
+  }
+  getBounds(){
+    if(this._b)return this._b;
+    if(!this.data.size)return{x0:0,x1:0,y0:0,y1:0,z0:0,z1:0};
+    let x0=2e9,x1=-2e9,y0=2e9,y1=-2e9,z0=2e9,z1=-2e9;
+    for(const k of this.data.keys()){const[x,y,z]=k.split('|').map(Number);if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;if(z<z0)z0=z;if(z>z1)z1=z;}
+    return this._b={x0,x1,y0,y1,z0,z1};
+  }
+  load(src,dims=3){
+    this.data.clear();this._b=null;
+    const levels=dims>=3?src.split('\f'):[src.replace(/\f/g,'')];
+    levels.forEach((lvl,z)=>{lvl.split('\n').map(l=>l.endsWith('\r')?l.slice(0,-1):l).forEach((line,y)=>{for(let x=0;x<line.length;x++){const c=line.charCodeAt(x);if(c!==32&&c!==9)this.data.set(this._k(x,y,z),c);}});});
+    // Build cache once after load
+    this.getBounds();
+  }
+  clone(){const f=new FungeSpace();f.data=new Map(this.data);f._b=this._b?{...this._b}:null;return f}
+  exportB98(){
+    if(!this.data.size)return'';
+    const b=this.getBounds();const levels=[];
+    for(let z=b.z0;z<=b.z1;z++){const rows=[];for(let y=b.y0;y<=b.y1;y++){let row='';for(let x=b.x0;x<=b.x1;x++){const c=this.get(x,y,z);row+=c>=32&&c<127?String.fromCharCode(c):' ';}rows.push(row.trimEnd());}levels.push(rows.join('\n'));}
+    return levels.join('\f');
+  }
+  exportJSON(){
+    const entries=[];for(const[k,v]of this.data){const[x,y,z]=k.split('|').map(Number);entries.push({x,y,z,v,ch:v>=32&&v<127?String.fromCharCode(v):null});}
+    return JSON.stringify({format:'trefunge98',cells:entries},null,2);
+  }
+}
+class Stack{
+  constructor(){this.d=[];this._rec=null;}
+  push(v){v=v|0;this.d.push(v);if(this._rec)this._rec.pushed.push(v);}
+  pop(){const v=this.d.length?this.d.pop():0;if(this._rec)this._rec.popped.push(v);return v;}
+  get len(){return this.d.length}
+  clone(){const s=new Stack();s.d=[...this.d];return s}
+  lastIndexOf(v){return this.d.lastIndexOf(v);}
+}
+let _uid=0;
+class IP{
+  constructor(){
+    this.id=_uid++;this.x=0;this.y=0;this.z=0;this.dx=1;this.dy=0;this.dz=0;
+    this.toss=new Stack();this.soss=[];this.sx=0;this.sy=0;this.sz=0;
+    this.stringMode=false;this.alive=true;this._fork=null;
+    this.hue=Math.floor(Math.random()*360);this.color=`hsl(${this.hue},80%,68%)`;
+    this.fp=new Map();          // per-IP fingerprint handler stacks
+    this.fpCache=new Array(26).fill(null); // A-Z fast cache: current top handler or null
+    this.tracing=false;         // per-IP trace enabled
+    this.traceLog=[];           // ring buffer of trace entries
+  }
+  fork(){
+    const c=new IP();
+    c.x=this.x;c.y=this.y;c.z=this.z;
+    c.dx=-this.dx;c.dy=-this.dy;c.dz=-this.dz;
+    c.toss=this.toss.clone();c.soss=this.soss.map(s=>s.clone());
+    c.sx=this.sx;c.sy=this.sy;c.sz=this.sz;
+    // Deep-copy per-IP fingerprint stacks and cache
+    this.fp.forEach((stk,k)=>c.fp.set(k,[...stk]));
+    c.fpCache=this.fpCache.slice();
+    c.tracing=this.tracing; // child inherits parent's trace state
+    return c;
+  }
+}
+
+
+// ── Fingerprint library builder ───────────────────────────────
+// Called once per InstructionExecutor instance.
+// `self` is the InstructionExecutor (provides this._reflect, this.I, etc.)
+// Returns the libs Map used by ( and ) to load/unload fingerprints.
+
+function buildLibs(self) {
+  const libs=new Map();
+  const nul={};for(let c=65;c<=90;c++)nul[c]=ip=>self._reflect(ip);libs.set(0x4E554C4C,nul);
+  libs.set(0x524F4D41,{67:ip=>ip.toss.push(100),68:ip=>ip.toss.push(500),73:ip=>ip.toss.push(1),76:ip=>ip.toss.push(50),77:ip=>ip.toss.push(1000),86:ip=>ip.toss.push(5),88:ip=>ip.toss.push(10)});
+  libs.set(0x4D4F4455,{
+    77:ip=>{const b=ip.toss.pop(),a=ip.toss.pop();ip.toss.push(b?((a%b)+b)%b:0)},  // M floored
+    82:ip=>{const b=ip.toss.pop(),a=ip.toss.pop();ip.toss.push(b?(a%b)|0:0)},       // R C99 signed
+    85:ip=>{const b=ip.toss.pop(),a=ip.toss.pop();if(!b){ip.toss.push(0);return}const r=a%b;ip.toss.push(r<0?(r+Math.abs(b))|0:r|0)} // U always non-negative
+  });
+  libs.set(0x424F4F4C,{65:ip=>{const b=ip.toss.pop(),a=ip.toss.pop();ip.toss.push(a&b)},78:ip=>{ip.toss.push(~ip.toss.pop())},79:ip=>{const b=ip.toss.pop(),a=ip.toss.pop();ip.toss.push(a|b)},88:ip=>{const b=ip.toss.pop(),a=ip.toss.pop();ip.toss.push(a^b)}});
+  const hs=Date.now(),hm=new Map();
+  libs.set(0x48525449,{69:ip=>hm.delete(ip.id),71:ip=>ip.toss.push(1),77:ip=>hm.set(ip.id,performance.now()*1000|0),83:ip=>ip.toss.push(((Date.now()-hs)/1000)|0),84:ip=>{const m=hm.get(ip.id);if(m==null){self._reflect(ip);return}ip.toss.push((performance.now()*1000|0)-m)}});
+  // ── Helper closures shared across fingerprints ──────────
+  const popStr=ip=>{const d=ip.toss.d,i=d.lastIndexOf(0);let chars;if(i<0){chars=d.splice(0);}else{chars=d.splice(i+1);d.pop();}return chars.reverse().map(c=>String.fromCharCode(c)).join('');};
+  const pushStr=(ip,s)=>{ip.toss.push(0);for(let i=s.length-1;i>=0;i--)ip.toss.push(s.charCodeAt(i));};
+  
+  // BASE 0x42415345 — I/O in other bases
+  libs.set(0x42415345,{
+    66:ip=>{const n=ip.toss.pop();self.output+=(n>>>0).toString(2)+' ';},          // B binary
+    72:ip=>{const n=ip.toss.pop();self.output+=(n>>>0).toString(16).toUpperCase()+' ';}, // H hex
+    73:ip=>{const b=ip.toss.pop();const s=self._readLine().trim();const v=parseInt(s,b);ip.toss.push(isNaN(v)?0:v);}, // I read
+    78:ip=>{const b=ip.toss.pop(),n=ip.toss.pop();if(b<2||b>36){self._reflect(ip);return}self.output+=(n<0?'-':'')+Math.abs(n).toString(b).toUpperCase()+' ';},
+    79:ip=>{const n=ip.toss.pop();self.output+=(n>>>0).toString(8)+' ';},          // O octal
+  });
+  
+  // FRTH 0x46525448 — Forth stack ops
+  libs.set(0x46525448,{
+    68:ip=>{ip.toss.push(ip.toss.d.length);},                                       // D depth
+    76:ip=>{const n=ip.toss.pop(),d=ip.toss.d;                                      // L roll
+      if(n===0)return;
+      if(n>0){const item=d.splice(d.length-1-n,1)[0]??0;d.push(item);}
+      else{const item=d.pop()??0;d.splice(Math.max(0,d.length+n),0,item);}},
+    79:ip=>{const b=ip.toss.pop(),a=ip.toss.pop();ip.toss.push(a);ip.toss.push(b);ip.toss.push(a);}, // O over
+    80:ip=>{const n=ip.toss.pop();if(n<0){self._reflect(ip);return}                 // P pick
+      ip.toss.push(ip.toss.d[ip.toss.d.length-1-n]??0);},
+    82:ip=>{const c=ip.toss.pop(),b=ip.toss.pop(),a=ip.toss.pop();                 // R rot
+      ip.toss.push(b);ip.toss.push(c);ip.toss.push(a);},
+  });
+  
+  // IMTH 0x494d5448 — Integer math
+  libs.set(0x494d5448,{
+    65:ip=>{const n=ip.toss.pop();if(n<0){self._reflect(ip);return}                 // A average
+      let s=0;for(let i=0;i<n;i++)s+=ip.toss.pop();ip.toss.push(n?Math.round(s/n):0);},
+    66:ip=>{ip.toss.push(Math.abs(ip.toss.pop()));},                                 // B abs
+    67:ip=>{ip.toss.push(ip.toss.pop()*100);},                                       // C *100
+    68:ip=>{const n=ip.toss.pop();ip.toss.push(n>0?n-1:n<0?n+1:0);},               // D decrease toward 0
+    69:ip=>{ip.toss.push(ip.toss.pop()*10000);},                                     // E *10000
+    70:ip=>{let n=ip.toss.pop(),f=1;if(n<0){self._reflect(ip);return}               // F factorial
+      for(let i=2;i<=n;i++)f*=i;ip.toss.push(f|0);},
+    71:ip=>{const n=ip.toss.pop();ip.toss.push(n>0?1:n<0?-1:0);},                  // G sign
+    72:ip=>{ip.toss.push(ip.toss.pop()*1000);},                                      // H *1000
+    73:ip=>{const n=ip.toss.pop();ip.toss.push(n>0?n+1:n<0?n-1:0);},               // I increase away from 0
+    76:ip=>{const c=ip.toss.pop(),n=ip.toss.pop();ip.toss.push(c>=0?n<<c:n>>(-c));}, // L shift left
+    78:ip=>{const n=ip.toss.pop();if(n<=0){self._reflect(ip);return}                // N min
+      let m=ip.toss.pop();for(let i=1;i<n;i++){const v=ip.toss.pop();if(v<m)m=v;}ip.toss.push(m);},
+    82:ip=>{const c=ip.toss.pop(),n=ip.toss.pop();ip.toss.push(c>=0?n>>c:n<<(-c));}, // R shift right
+    83:ip=>{const n=ip.toss.pop();if(n<0){self._reflect(ip);return}                 // S sum
+      let s=0;for(let i=0;i<n;i++)s+=ip.toss.pop();ip.toss.push(s|0);},
+    84:ip=>{ip.toss.push(ip.toss.pop()*10);},                                        // T *10
+    85:ip=>{const n=ip.toss.pop()>>>0;self.output+=n+' ';},                          // U unsigned print
+    88:ip=>{const n=ip.toss.pop();if(n<=0){self._reflect(ip);return}                // X max
+      let m=ip.toss.pop();for(let i=1;i<n;i++){const v=ip.toss.pop();if(v>m)m=v;}ip.toss.push(m);},
+    90:ip=>{ip.toss.push(-ip.toss.pop());},                                           // Z negate
+  });
+  
+  // STCK 0x5354434b — Stack manipulation
+  libs.set(0x5354434b,{
+    66:ip=>{const n=ip.toss.pop(),v=ip.toss.pop(),d=ip.toss.d;                      // B bury
+      if(n>=0){if(n>d.length){self._reflect(ip);return}d.splice(d.length-n,0,v);}
+      else{for(let i=0;i<-n;i++)d.push(0);d.push(v);}},
+    67:ip=>{ip.toss.push(ip.toss.d.length);},                                        // C count
+    68:ip=>{const n=ip.toss.pop(),d=ip.toss.d,orig=d.slice();                       // D dup top n
+      for(let i=0;i<n;i++)d.push(orig[orig.length-n+i]??0);},
+    78:ip=>{const n=ip.toss.pop(),d=ip.toss.d;                                      // N reverse n
+      const seg=d.splice(d.length-n).reverse();seg.forEach(v=>d.push(v));},
+    82:ip=>{ip.toss.d.reverse();},                                                    // R reverse all
+    83:ip=>{const d=ip.toss.d;if(d.length<2)return;                                 // S dup second
+      const b=d[d.length-1],a=d[d.length-2];d.splice(d.length-1,0,a);},
+    84:ip=>{const d=ip.toss.d;if(d.length<3)return;                                 // T swap 2nd+3rd
+      const tmp=d[d.length-2];d[d.length-2]=d[d.length-3];d[d.length-3]=tmp;},
+    85:ip=>{const d=ip.toss.d,n=ip.toss.pop();let dropped=0;                        // U drop until n
+      while(d.length&&d[d.length-1]!==n){d.pop();dropped++;}
+      if(!d.length){self._reflect(ip);return}ip.toss.push(dropped);},
+  });
+  
+  // STRN 0x5354524E — String functions
+  libs.set(0x5354524E,{
+    65:ip=>{const a=popStr(ip),b=popStr(ip);pushStr(ip,a+b);},                      // A append
+    67:ip=>{const a=popStr(ip),b=popStr(ip);ip.toss.push(a<b?-1:a>b?1:0);},        // C compare
+    68:ip=>{self.output+=popStr(ip);},                                                // D display
+    70:ip=>{const hay=popStr(ip),needle=popStr(ip);                                  // F find (top=haystack, second=needle)
+      const i=hay.indexOf(needle);
+      if(i<0){ip.toss.push(0);return;}pushStr(ip,hay.slice(i));},
+    71:ip=>{const v=self._popCoords(ip);let s='',x=v.x+ip.sx,y=v.y+ip.sy,z=v.z+ip.sz,ch,lim=0;
+      while((ch=self.space.get(x,y,z))!==0&&lim++<65536){s+=String.fromCharCode(ch);x++;}pushStr(ip,s);},
+    73:ip=>{pushStr(ip,self._readLine());},                                           // I input
+    76:ip=>{const n=ip.toss.pop(),s=popStr(ip);pushStr(ip,s.slice(0,Math.max(0,n)));}, // L left n
+    77:ip=>{const n=ip.toss.pop(),start=ip.toss.pop(),s=popStr(ip);                 // M mid
+      if(start<0||start>s.length){self._reflect(ip);return}
+      pushStr(ip,s.slice(start,start+Math.max(0,n)));},
+    78:ip=>{const s=popStr(ip);pushStr(ip,s);ip.toss.push(s.length);},              // N length
+    80:ip=>{const v=self._popCoords(ip),s=popStr(ip);                               // P: consume string, write to space
+      const ox=v.x+ip.sx,oy=v.y+ip.sy,oz=v.z+ip.sz;
+      for(let i=0;i<s.length;i++)self.space.set(ox+i,oy,oz,s.charCodeAt(i));
+      self.space.set(ox+s.length,oy,oz,0);},
+    82:ip=>{const n=ip.toss.pop(),s=popStr(ip);pushStr(ip,s.slice(Math.max(0,s.length-n)));}, // R right n
+    83:ip=>{pushStr(ip,''+ip.toss.pop());},                                           // S number to string
+    86:ip=>{const s=popStr(ip);ip.toss.push(parseInt(s,10)||0);},                   // V value from string
+  });
+  
+  // TIME 0x54494D45 — Time functions
+  {
+    let _timeGMT=false;
+    const _d=()=>_timeGMT?{
+      D:()=>new Date().getUTCDate(),F:()=>{const n=new Date();return Math.floor((n-new Date(n.getUTCFullYear(),0,0))/864e5)-1;},
+      H:()=>new Date().getUTCHours(),M:()=>new Date().getUTCMinutes(),
+      O:()=>new Date().getUTCMonth()+1,S:()=>new Date().getUTCSeconds(),
+      W:()=>new Date().getUTCDay()||7,Y:()=>new Date().getUTCFullYear(),
+    }:{
+      D:()=>new Date().getDate(),F:()=>{const n=new Date();return Math.floor((n-new Date(n.getFullYear(),0,0))/864e5)-1;},
+      H:()=>new Date().getHours(),M:()=>new Date().getMinutes(),
+      O:()=>new Date().getMonth()+1,S:()=>new Date().getSeconds(),
+      W:()=>new Date().getDay()||7,Y:()=>new Date().getFullYear(),
+    };
+    libs.set(0x54494D45,{
+      68:ip=>{ip.toss.push(_d().D());},   // D day of month
+      70:ip=>{ip.toss.push(_d().F());},   // F day of year
+      71:ip=>{_timeGMT=true;},            // G set GMT
+      72:ip=>{ip.toss.push(_d().H());},   // H hours
+      76:ip=>{_timeGMT=false;},           // L set local
+      77:ip=>{ip.toss.push(_d().M());},   // M minutes
+      79:ip=>{ip.toss.push(_d().O());},   // O month
+      83:ip=>{ip.toss.push(_d().S());},   // S seconds
+      87:ip=>{ip.toss.push(_d().W());},   // W day of week (1=Sun)
+      89:ip=>{ip.toss.push(_d().Y());},   // Y year
+    });
+  }
+  
+  // DATE 0x44415445 — Date arithmetic
+  {
+    // Proleptic Gregorian, historical year numbering (no year 0: -1=1BC)
+    // Convert to astronomical before JD math, back after
+    const toJD=(y,m,d)=>{const ay=y<0?y+1:y;const a=Math.floor((14-m)/12),yr=ay+4800-a,mo=m+12*a-3;return d+Math.floor((153*mo+2)/5)+365*yr+Math.floor(yr/4)-Math.floor(yr/100)+Math.floor(yr/400)-32045;};
+    const fromJD=jd=>{const a=jd+32044,b=Math.floor((4*a+3)/146097),c=a-Math.floor(146097*b/4);const dd=Math.floor((4*c+3)/1461),e=c-Math.floor(1461*dd/4),m=Math.floor((5*e+2)/153);let y=100*b+dd-4800+Math.floor(m/10);if(y<=0)y--;return{y,m:m+3-12*Math.floor(m/10),d:e-Math.floor((153*m+2)/5)+1};};
+    // Leap year check using astronomical year
+    const isLeap=y=>{const ay=y<0?y+1:y;return ay%4===0&&(ay%100!==0||ay%400===0);};
+    const daysInMonth=(y,m)=>{if(m<1||m>12)return 0;return[0,31,isLeap(y)?29:28,31,30,31,30,31,31,30,31,30,31][m];};
+    const validDate=(y,m,d)=>y!==0&&m>=1&&m<=12&&d>=1&&d<=daysInMonth(y,m);
+    libs.set(0x44415445,{
+      65:ip=>{const days=ip.toss.pop(),d=ip.toss.pop(),m=ip.toss.pop(),y=ip.toss.pop();
+        const r=fromJD(toJD(y,m,d)+days);ip.toss.push(r.y);ip.toss.push(r.m);ip.toss.push(r.d);},
+      67:ip=>{const r=fromJD(ip.toss.pop());ip.toss.push(r.y);ip.toss.push(r.m);ip.toss.push(r.d);},
+      68:ip=>{const d1=ip.toss.pop(),m1=ip.toss.pop(),y1=ip.toss.pop(),d2=ip.toss.pop(),m2=ip.toss.pop(),y2=ip.toss.pop();ip.toss.push(toJD(y2,m2,d2)-toJD(y1,m1,d1));},
+      74:ip=>{const d=ip.toss.pop(),m=ip.toss.pop(),y=ip.toss.pop();if(!validDate(y,m,d)){self._reflect(ip);return}ip.toss.push(toJD(y,m,d));},
+      84:ip=>{const doy=ip.toss.pop(),y=ip.toss.pop();if(y===0){self._reflect(ip);return}const jan1=toJD(y,1,1),maxDoy=toJD(y,12,31)-jan1+1;if(doy<1||doy>maxDoy){self._reflect(ip);return}const r=fromJD(jan1+doy);ip.toss.push(r.y);ip.toss.push(r.m);ip.toss.push(r.d);},
+      87:ip=>{const d=ip.toss.pop(),m=ip.toss.pop(),y=ip.toss.pop();ip.toss.push(toJD(y,m,d)%7);},
+      89:ip=>{const d=ip.toss.pop(),m=ip.toss.pop(),y=ip.toss.pop();if(!validDate(y,m,d)){self._reflect(ip);return}ip.toss.push(toJD(y,m,d)-toJD(y,1,1));},
+    });
+  }
+  
+  {const refc=[];libs.set(0x52454643,{
+    82:ip=>{const v=self._popCoords(ip);refc.push(v);ip.toss.push(refc.length-1);},
+    68:ip=>{const id=ip.toss.pop();if(!refc[id]){self._reflect(ip);return}const v=refc[id];ip.toss.push(v.x);ip.toss.push(v.y);if(self.I.dims>=3)ip.toss.push(v.z);}
+  });}
+  return libs;
+  
+}
+
+
+// ── InstructionExecutor · Interpreter ────────────────────
+// Requires: funge-space.js, fingerprints.js
+
+class InstructionExecutor{
+  constructor(interp){
+    this.I=interp;
+    this.libs=buildLibs(this);
+    // 256-slot LUT for hot-path instructions (no Map/switch overhead)
+    const lut=this.lut=new Array(256).fill(null);
+    // digits 0-9
+    for(let c=48;c<=57;c++){const v=c-48;lut[c]=ip=>ip.toss.push(v);}
+    // hex a-f
+    for(let c=97;c<=102;c++){const v=c-87;lut[c]=ip=>ip.toss.push(v);}
+    // stack ops
+    lut[36]=ip=>ip.toss.pop();
+    lut[58]=ip=>{const s=ip.toss,v=s.pop();s.push(v);s.push(v)};
+    lut[92]=ip=>{const s=ip.toss,b=s.pop(),a=s.pop();s.push(b);s.push(a)};
+    lut[110]=ip=>{ip.toss.d.length=0};
+    // arithmetic
+    lut[43]=ip=>{const s=ip.toss,b=s.pop(),a=s.pop();s.push(a+b)};
+    lut[45]=ip=>{const s=ip.toss,b=s.pop(),a=s.pop();s.push(a-b)};
+    lut[42]=ip=>{const s=ip.toss,b=s.pop(),a=s.pop();s.push(a*b)};
+    lut[47]=ip=>{const s=ip.toss,b=s.pop(),a=s.pop();s.push(b===0?0:Math.trunc(a/b))};
+    lut[37]=ip=>{const s=ip.toss,b=s.pop(),a=s.pop();s.push(b===0?0:a%b)};
+    lut[96]=ip=>{const s=ip.toss,b=s.pop(),a=s.pop();s.push(a>b?1:0)};
+    lut[33]=ip=>{const s=ip.toss;s.push(s.pop()===0?1:0)};
+    // I/O
+    lut[44]=ip=>this.I.emit(String.fromCharCode(ip.toss.pop()));
+    lut[46]=ip=>this.I.emit(ip.toss.pop().toString(10)+' ');
+  }
+  _reflect(ip){ip.dx=-ip.dx;ip.dy=-ip.dy;ip.dz=-ip.dz}
+  // Bare single-step with wrap but NO space-skipping — used by # (trampoline)
+  _stepRaw(ip){ip.x+=ip.dx;ip.y+=ip.dy;ip.z+=ip.dz;this.I._wrap(ip);}
+  // Step + skip spaces — used by j, ', s
+  _step1(ip){const S=this.I.space;ip.x+=ip.dx;ip.y+=ip.dy;ip.z+=ip.dz;this.I._wrap(ip);let g=0;while(S.get(ip.x,ip.y,ip.z)===32&&g++<1e5){ip.x+=ip.dx;ip.y+=ip.dy;ip.z+=ip.dz;this.I._wrap(ip);}}
+  // Find the "next instruction" that k would execute:
+  // Scan forward from ip, skipping spaces AND ; skip-overs.
+  // Does NOT modify ip permanently — uses temp coords but borrows ip for _wrap().
+  _findNextOp(ip){
+    const S=this.I.space;
+    let tx=ip.x,ty=ip.y,tz=ip.z;
+    // Helper: one raw step + wrap using temp coords
+    const step=()=>{
+      tx+=ip.dx;ty+=ip.dy;tz+=ip.dz;
+      const ox=ip.x,oy=ip.y,oz=ip.z;
+      ip.x=tx;ip.y=ty;ip.z=tz;this.I._wrap(ip);
+      tx=ip.x;ty=ip.y;tz=ip.z;ip.x=ox;ip.y=oy;ip.z=oz;
+    };
+    step(); // move off k
+    let g=0;
+    while(g++<1e5){
+      const c=S.get(tx,ty,tz);
+      if(c===32){step();continue;}
+      if(c===59){
+        // execute a ; skip: advance until we find the closing ;
+        let g2=0;do{step();if(g2++>1e5)break;}while(S.get(tx,ty,tz)!==59);
+        step(); // move past closing ;
+        continue;
+      }
+      break; // found real instruction
+    }
+    return{x:tx,y:ty,z:tz,code:S.get(tx,ty,tz)};
+  }
+  // Pop 3 coords regardless of dims (internal fingerprint use)
+  _popVec(ip){const z=ip.toss.pop(),y=ip.toss.pop(),x=ip.toss.pop();return{x,y,z}}
+  // Pop the right number of coords for current dims (g/p/x)
+  _popCoords(ip){
+    const d=this.I.dims;
+    if(d>=3){const z=ip.toss.pop(),y=ip.toss.pop(),x=ip.toss.pop();return{x,y,z};}
+    if(d>=2){const y=ip.toss.pop(),x=ip.toss.pop();return{x,y,z:0};}
+    return{x:ip.toss.pop(),y:0,z:0};
+  }
+  get space(){return this.I.space;}
+  get output(){return this.I.output;}
+  set output(v){this.I.output=v;}
+  _readLine(){
+    const I=this.I;
+    let s='',c;
+    while((c=I.readChar())!==null&&c!==10)s+=String.fromCharCode(c);
+    return s;
+  }
+  // _buildLibs moved to fingerprints.js
+  run(code,ip){
+    const I=this.I,S=I.space,t=ip.toss;
+    // Control chars: no-op per spec
+    if((code>0&&code<32)||code===127){return;}
+    // LUT fast path: handles digits, hex, stack ops, arithmetic, I/O
+    const fn=this.lut[code];
+    if(fn){fn(ip);return;}
+    // A-Z: per-IP fingerprint cache (one array lookup)
+    if(code>=65&&code<=90){
+      const h=ip.fpCache[code-65];
+      if(h){h(ip);return;}
+      this._reflect(ip);return;
+    }
+    switch(code){
+      // (stack/arith/IO now handled by LUT — only complex instructions remain)
+      case 126:{const c=I.readChar();if(c===null)this._reflect(ip);else t.push(c)}break;
+      case 38:{const v=I.readInt();if(v===null)this._reflect(ip);else t.push(v)}break;
+      case 62:ip.dx=1;ip.dy=0;ip.dz=0;break;case 60:ip.dx=-1;ip.dy=0;ip.dz=0;break;
+      case 118:ip.dx=0;ip.dy=1;ip.dz=0;break;case 94:ip.dx=0;ip.dy=-1;ip.dz=0;break;
+      // h/l: only meaningful in 3D — reflect in lower dims
+      case 104:if(I.dims>=3){ip.dx=0;ip.dy=0;ip.dz=1;}else this._reflect(ip);break;
+      case 108:if(I.dims>=3){ip.dx=0;ip.dy=0;ip.dz=-1;}else this._reflect(ip);break;
+      case 114:this._reflect(ip);break;case 122:break;
+      // ?: random direction limited to current dims
+      case 63:{
+        const pool=I.dims>=3
+          ?[{x:1,y:0,z:0},{x:-1,y:0,z:0},{x:0,y:1,z:0},{x:0,y:-1,z:0},{x:0,y:0,z:1},{x:0,y:0,z:-1}]
+          :I.dims>=2?[{x:1,y:0,z:0},{x:-1,y:0,z:0},{x:0,y:1,z:0},{x:0,y:-1,z:0}]
+          :[{x:1,y:0,z:0},{x:-1,y:0,z:0}];
+        const d=pool[Math.floor(Math.random()*pool.length)];ip.dx=d.x;ip.dy=d.y;ip.dz=d.z;
+      }break;
+      case 95:{const v=t.pop();ip.dx=v?-1:1;ip.dy=0;ip.dz=0}break;case 124:{const v=t.pop();ip.dx=0;ip.dy=v?-1:1;ip.dz=0}break;case 109:{const v=t.pop();ip.dx=0;ip.dy=0;ip.dz=v?1:-1}break;
+      case 119:{const b=t.pop(),a=t.pop();if(a>b){const nx=-ip.dy,ny=ip.dx;ip.dx=nx;ip.dy=ny}else if(a<b){const nx=ip.dy,ny=-ip.dx;ip.dx=nx;ip.dy=ny}}break;
+      case 91:{const nx=ip.dy,ny=-ip.dx;ip.dx=nx;ip.dy=ny}break;case 93:{const nx=-ip.dy,ny=ip.dx;ip.dx=nx;ip.dy=ny}break;
+      // x: set delta — dims-aware pop
+      case 120:{const v=this._popCoords(ip);ip.dx=v.x;ip.dy=v.y;ip.dz=v.z}break;
+      // #: trampoline — skip exactly one cell, NO space-skipping
+      case 35:this._stepRaw(ip);break;
+      case 59:this._reflect(ip);break;
+      // j: jump n cells in delta direction — counts LITERAL cells (no space skipping)
+      // IP lands on the target cell; _advance in step() then carries it forward normally.
+      case 106:{
+        const n=t.pop();
+        if(n===0)break;
+        if(n<0){
+          // jump backward: reverse delta, step |n| raw cells, restore delta
+          const od=ip.dx,oe=ip.dy,of=ip.dz;
+          ip.dx=-od;ip.dy=-oe;ip.dz=-of;
+          for(let i=0;i<-n;i++)this._stepRaw(ip);
+          ip.dx=od;ip.dy=oe;ip.dz=of;
+        }else{
+          for(let i=0;i<n;i++)this._stepRaw(ip);
+        }
+      }break;
+      // k: Iterate — execute next instruction n times AT k (not at operand cell).
+      // Spaces and ; blocks are skipped to find the operand.
+      // n=0: advance IP to operand cell (so normal advance skips it).
+      // n>0: execute opCode n times at k; IP stays at k; normal _advance then
+      //      carries IP forward to the operand, which executes once more naturally.
+      // n<0: reflect.
+      case 107:{
+        const n=t.pop();
+        if(n<0){this._reflect(ip);break;}
+        const{x:opX,y:opY,z:opZ,code:opCode}=this._findNextOp(ip);
+        if(n===0){
+          // Skip operand: land on it so _advance moves past it
+          ip.x=opX;ip.y=opY;ip.z=opZ;
+          break;
+        }
+        // Execute n times AT the k cell (ip position unchanged between runs
+        // unless the instruction itself moves ip, e.g. #)
+        for(let i=0;i<n;i++)this.run(opCode,ip);
+        // DO NOT advance to operand — leave IP at k (or wherever the
+        // instruction moved it). Normal _advance in step() handles movement.
+      }break;
+      case 34:ip.stringMode=!ip.stringMode;break;
+      // ' fetch: land on the LITERAL next cell (no space-skipping)
+      case 39:{this._stepRaw(ip);t.push(S.get(ip.x,ip.y,ip.z))}break;
+      // s store: write to the LITERAL next cell (no space-skipping)
+      case 115:{const c=t.pop();this._stepRaw(ip);S.set(ip.x,ip.y,ip.z,c)}break;
+      // g: pop coords (dims-aware), push cell value
+      case 103:{const v=this._popCoords(ip);const gx=v.x+ip.sx,gy=v.y+ip.sy,gz=v.z+ip.sz;if(!I.allowNeg&&(gx<0||gy<0||gz<0)){t.push(0);break;}t.push(S.get(gx,gy,gz));I.pgFlash.push({x:gx,y:gy,z:gz,type:'g',ttl:8});}break;
+      // p: pop coords (dims-aware), then pop value, write cell
+      case 112:{const v=this._popCoords(ip);const px=v.x+ip.sx,py=v.y+ip.sy,pz=v.z+ip.sz;const c=t.pop();if(!I.allowNeg&&(px<0||py<0||pz<0))break;S.set(px,py,pz,c);I.pgFlash.push({x:px,y:py,z:pz,type:'p',ttl:8});}break;
+      // { Begin Block
+      // Spec order:
+      //   1. Pop n.
+      //   2. Push new stack onto stack-stack (old TOSS becomes SOSS).
+      //   3a. If n>0: transfer n items from SOSS to new TOSS.
+      //   3b. If n<0: push |n| zeros onto SOSS (old TOSS).
+      //   4. Push storage offset onto SOSS.
+      //   5. Update storage offset to cell after {.
+      case 123:{
+        const n=t.pop(), ot=ip.toss;
+        // 1. If n>0, capture the top n items from old TOSS before we touch it
+        const xfer=[];
+        if(n>0){for(let i=0;i<n;i++)xfer.unshift(ot.pop());}
+        // 2. If n<0, push |n| zeros onto old TOSS (it becomes SOSS)
+        if(n<0){for(let i=0;i<-n;i++)ot.push(0);}
+        // 3. Push storage offset onto old TOSS (becomes SOSS)
+        ot.push(ip.sx);
+        if(I.dims>=2)ot.push(ip.sy);
+        if(I.dims>=3)ot.push(ip.sz);
+        // 4. Old TOSS becomes SOSS; new empty TOSS is current
+        ip.soss.push(ot);ip.toss=new Stack();
+        // 5. Transfer captured items to new TOSS
+        xfer.forEach(v=>ip.toss.push(v));
+        // 6. Advance storage offset to cell after {
+        ip.sx=ip.x+ip.dx;
+        ip.sy=I.dims>=2?ip.y+ip.dy:0;
+        ip.sz=I.dims>=3?ip.z+ip.dz:0;
+      }break;
+      // } End Block
+      // Reverse of {: restore old TOSS, restore SO, transfer items.
+      case 125:{
+        if(!ip.soss.length){this._reflect(ip);break;}
+        const n=ip.toss.pop();
+        // 1. Capture n items from new TOSS to transfer to old TOSS
+        const xfer=[];
+        if(n>0)for(let i=0;i<n;i++)xfer.unshift(ip.toss.pop());
+        // 2. Restore old TOSS
+        const ot=ip.soss.pop();
+        // 3. Pop SO — { pushed sx first, then sy, then sz (if dims allow)
+        //    so top of stack is sz (if 3D), then sy, then sx
+        if(I.dims>=3)ip.sz=ot.pop();else ip.sz=0;
+        if(I.dims>=2)ip.sy=ot.pop();else ip.sy=0;
+        ip.sx=ot.pop();
+        // 4. If n<0: pop |n| items from the now-restored TOSS
+        if(n<0)for(let i=0;i<-n;i++)ot.pop();
+        // 5. Make old TOSS current, then push transferred items
+        ip.toss=ot;
+        xfer.forEach(v=>ot.push(v));
+      }break;
+      case 117:{if(!ip.soss.length){this._reflect(ip);break}const n=ip.toss.pop(),ss=ip.soss[ip.soss.length-1];if(n>0){for(let i=0;i<n;i++)ip.toss.push(ss.len?ss.pop():0)}else if(n<0){for(let i=0;i<-n;i++)ss.push(ip.toss.pop())}}break;
+      case 116:ip._fork=ip.fork();break;
+      case 64:ip.alive=false;break;
+      case 113:{const rc=t.pop();I.halted=true;I.ips.forEach(p=>p.alive=false);if(I.onHalt)I.onHalt(rc)}break;
+      // y: system info — dims-aware, correct stack reporting
+      case 121:{
+        const n=t.pop(), b=S.getBounds(), now=new Date(), d=I.dims;
+        // sys[0] = topmost item (flags). Build top-to-bottom.
+        const sys=[];
+        const vec=(x,y,z)=>{if(d>=3)sys.push(z);if(d>=2)sys.push(y);sys.push(x);};
+        sys.push(1);             // [0]  flags: only t (concurrent) is implemented
+        sys.push(4);             // [1]  bytes per cell
+        sys.push(0x54524636);    // [2]  handprint "TRF6"
+        sys.push(1);             // [3]  version
+        sys.push(0);             // [4]  operating paradigm (0 = unavailable)
+        sys.push(47);            // [5]  path separator '/'
+        sys.push(d);             // [6]  dimensions (scalars per vector)
+        sys.push(ip.id);         // [7]  unique IP id
+        sys.push(0);             // [8]  team number
+        vec(ip.x,ip.y,ip.z);    // [9..]  IP position
+        vec(ip.dx,ip.dy,ip.dz); //        IP delta
+        vec(ip.sx,ip.sy,ip.sz); //        storage offset
+        vec(b.x0,b.y0,b.z0);    //        least point (absolute)
+        vec(b.x1-b.x0,b.y1-b.y0,b.z1-b.z0); // greatest point RELATIVE to least
+        // date: (year-1900)*256*256 + month*256 + day   (note: spec date first, time second)
+        sys.push((now.getFullYear()-1900)*65536+(now.getMonth()+1)*256+now.getDate());
+        sys.push(now.getHours()*65536+now.getMinutes()*256+now.getSeconds());
+        // stack info: count on top, then TOSS size, then SOSS top-to-bottom
+        sys.push(ip.soss.length + 1);        // total stack count
+        sys.push(ip.toss.len);               // TOSS (top of stack-stack) size
+        for(let i=ip.soss.length-1;i>=0;i--) sys.push(ip.soss[i].len); // SOSS top→bottom
+        // null-terminated command line args (just null null for us)
+        sys.push(0); sys.push(0);
+        // null-terminated env vars (just a terminating null)
+        sys.push(0);
+      
+        if(n>0){
+          // Push everything, pick nth from top (may reach pre-y stack), clean up
+          const before=t.d.length;
+          for(let i=sys.length-1;i>=0;i--) t.push(sys[i]); // sys[0] on top
+          const pick = t.d[t.d.length - n] ?? 0;
+          t.d.length = before;
+          t.push(pick);
+        } else {
+          // 0y or negative: push all, sys[0] ends up on top → push in reverse
+          for(let i=sys.length-1;i>=0;i--) t.push(sys[i]);
+        }
+      }break;
+      case 40:{const n=t.pop();let id=0;for(let i=0;i<n;i++)id=(id*256+t.pop())|0;const lib=this.libs.get(id);if(!lib){this._reflect(ip);break}for(let c=65;c<=90;c++)if(lib[c]){if(!ip.fp.has(c))ip.fp.set(c,[]);ip.fp.get(c).push(lib[c]);ip.fpCache[c-65]=lib[c];}t.push(id);t.push(1)}break;
+      case 41:{const n=t.pop();let id=0;for(let i=0;i<n;i++)id=(id*256+t.pop())|0;const lib=this.libs.get(id);if(!lib){this._reflect(ip);break}for(let c=65;c<=90;c++){const s=ip.fp.get(c);if(s&&s.length&&lib[c]){s.pop();ip.fpCache[c-65]=s.length?s[s.length-1]:null;}}}break;
+      case 61:case 105:case 111:this._reflect(ip);break;
+      case 32:break;
+      default:this._reflect(ip);break;
+    }
+  }
+}
+class Interpreter{
+  constructor(){this.space=new FungeSpace();this.ips=[];this.deadIps=[];this.tick=0;this.halted=false;this.paused=false;this.output='';this.inputBuf='';this.inputPos=0;this.dims=3;this.allowNeg=false;this.traceGlobal=false;this.breakpoints=[];this.exec=new InstructionExecutor(this);this.onHalt=null;this.onOut=null;this.onBreak=null;
+    this.heatmap=new Map();   // cellKey → Map(ipId → visitCount)
+    this.pgFlash=[];          // [{x,y,z,type:'p'|'g',ttl}]
+  }
+  init(){_uid=0;this.ips=[new IP()];this.deadIps=[];this.tick=0;this.halted=false;this.output='';}
+  _wrap(ip){
+    const b=this.space.getBounds();
+    const an=this.allowNeg;
+    const x0=an?b.x0:Math.max(0,b.x0),x1=b.x1,y0=an?b.y0:Math.max(0,b.y0),y1=b.y1,z0=an?b.z0:Math.max(0,b.z0),z1=b.z1;
+    if(ip.x>=x0&&ip.x<=x1&&ip.y>=y0&&ip.y<=y1&&ip.z>=z0&&ip.z<=z1)return;
+    // Cardinal delta: per-axis modulo is correct and O(1)
+    if(ip.dy===0&&ip.dz===0){const w=x1-x0+1;ip.x=x0+((ip.x-x0)%w+w)%w;return;}
+    if(ip.dx===0&&ip.dz===0){const w=y1-y0+1;ip.y=y0+((ip.y-y0)%w+w)%w;return;}
+    if(ip.dx===0&&ip.dy===0){const w=z1-z0+1;ip.z=z0+((ip.z-z0)%w+w)%w;return;}
+    // Non-cardinal: walk backwards to find the ray's re-entry point
+    ip.x-=ip.dx;ip.y-=ip.dy;ip.z-=ip.dz;
+    let g=0;while(g++<1e6){const nx=ip.x-ip.dx,ny=ip.y-ip.dy,nz=ip.z-ip.dz;if(nx<x0||nx>x1||ny<y0||ny>y1||nz<z0||nz>z1)break;ip.x=nx;ip.y=ny;ip.z=nz;}
+  }
+  _advance(ip){
+    const b=this.space.getBounds();
+    const an=this.allowNeg;
+    const x0=an?b.x0:Math.max(0,b.x0),x1=b.x1,y0=an?b.y0:Math.max(0,b.y0),y1=b.y1,z0=an?b.z0:Math.max(0,b.z0),z1=b.z1;
+    const w=(ip)=>{
+      if(ip.x>=x0&&ip.x<=x1&&ip.y>=y0&&ip.y<=y1&&ip.z>=z0&&ip.z<=z1)return;
+      if(ip.dy===0&&ip.dz===0){const s=x1-x0+1;ip.x=x0+((ip.x-x0)%s+s)%s;return;}
+      if(ip.dx===0&&ip.dz===0){const s=y1-y0+1;ip.y=y0+((ip.y-y0)%s+s)%s;return;}
+      if(ip.dx===0&&ip.dy===0){const s=z1-z0+1;ip.z=z0+((ip.z-z0)%s+s)%s;return;}
+      ip.x-=ip.dx;ip.y-=ip.dy;ip.z-=ip.dz;
+      let g=0;while(g++<1e6){const nx=ip.x-ip.dx,ny=ip.y-ip.dy,nz=ip.z-ip.dz;if(nx<x0||nx>x1||ny<y0||ny>y1||nz<z0||nz>z1)break;ip.x=nx;ip.y=ny;ip.z=nz;}
+    };
+    ip.x+=ip.dx;ip.y+=ip.dy;ip.z+=ip.dz;w(ip);
+    if(ip.stringMode)return;
+    const S=this.space;let g=0;
+    while(g++<1e5){
+      const c=S.get(ip.x,ip.y,ip.z);
+      if(c===32){ip.x+=ip.dx;ip.y+=ip.dy;ip.z+=ip.dz;w(ip);}
+      else if(c===59){let g2=0;do{ip.x+=ip.dx;ip.y+=ip.dy;ip.z+=ip.dz;w(ip);if(g2++>1e5)break;}while(S.get(ip.x,ip.y,ip.z)!==59);ip.x+=ip.dx;ip.y+=ip.dy;ip.z+=ip.dz;w(ip);}
+      else break;
+    }
+  }
+  // Instructions that cause direction change: classify cause
+  static _dirCause(c){
+    // Direct cardinal/diagonal: ><^vhl↘↗↙↖⊕z⊖z and r
+    if([62,60,94,118,104,108].includes(c))return'cmd';
+    // x: set delta from stack
+    if(c===120)return'x';
+    // branch: |_m w
+    if([124,95,109,119].includes(c))return'branch';
+    // ? random
+    if(c===63)return'rand';
+    return null;
+  }
+  static _shouldTrace(c){
+    // Skip spaces and ;
+    return c!==32&&c!==59;
+  }
+  step(){
+    if(this.halted||this.paused)return;
+    const next=[];
+    // Skip BP pre-pass once after a resume so we don't immediately re-hit same BP
+    const skipBp=this._skipBpOnce;this._skipBpOnce=false;
+    for(const ip of this.ips){
+      if(!ip.alive)continue;
+      const c=this.space.get(ip.x,ip.y,ip.z);
+      const doTrace=(this.traceGlobal||ip.tracing)&&Interpreter._shouldTrace(c);
+      // — Breakpoint check (before tick increment so tick matches display) —
+      let bpHit=null;
+      if(!skipBp)for(const bp of this.breakpoints){
+        if(!bp.enabled)continue;
+        if(bp.x!==ip.x||bp.y!==ip.y||bp.z!==ip.z)continue;
+        const{cond,act}=bp;
+        if(cond.vel&&(cond.dx!==ip.dx||cond.dy!==ip.dy||cond.dz!==ip.dz))continue;
+        if(cond.top!==null&&ip.toss.d[ip.toss.d.length-1]!==cond.top)continue;
+        if(cond.tick){const t=this.tick;if(cond.tick.op==='<'&&!(t<cond.tick.n))continue;if(cond.tick.op==='>'&&!(t>cond.tick.n))continue;if(cond.tick.op==='='&&t!==cond.tick.n)continue;}
+        bpHit=bp;break;
+      }
+      if(bpHit){
+        const{act}=bpHit;
+        if(act.inject){act.inject.split(',').forEach(s=>{const t=s.trim();if(t==='$'){ip.toss.pop();}else{const n=parseInt(t,10);if(!isNaN(n))ip.toss.push(n);}});}
+        if(act.trace){if(act.traceTarget==='all')this.ips.forEach(i=>i.tracing=act.traceOn);else ip.tracing=act.traceOn;}
+        if(act.break&&!act.logOnly){this.paused=true;this._skipBpOnce=true;if(this.onBreak)this.onBreak(ip,bpHit);}
+      }
+      if(this.paused){next.push(...this.ips.filter(i=>i.alive));break;}
+    }
+    if(this.paused)return;
+    this.tick++;
+    // Age p/g flashes
+    this.pgFlash=this.pgFlash.filter(f=>{f.ttl--;return f.ttl>0;});
+    for(const ip of this.ips){
+      if(!ip.alive)continue;
+      const c=this.space.get(ip.x,ip.y,ip.z);
+      // Heatmap
+      const hk=`${ip.x}|${ip.y}|${ip.z}`;
+      if(!this.heatmap.has(hk))this.heatmap.set(hk,new Map());
+      const ipMap=this.heatmap.get(hk);ipMap.set(ip.id,(ipMap.get(ip.id)||0)+1);
+      const doTrace=(this.traceGlobal||ip.tracing)&&Interpreter._shouldTrace(c);
+      // — Trace pre —
+      let tracePre=null;
+      if(doTrace){
+        tracePre={ddx:ip.dx,ddy:ip.dy,ddz:ip.dz};
+        ip.toss._rec={popped:[],pushed:[]};
+      }
+      // — Execute —
+      if(ip.stringMode){
+        if(c===34){ip.stringMode=false;} // closing " — falls through to trace post below
+        else if(c===32){
+          ip.toss.push(32); // push happens here, _rec will capture it if set
+          this._advance(ip);
+          let g=0;
+          while(this.space.get(ip.x,ip.y,ip.z)===32&&g++<1e5){
+            ip.x+=ip.dx;ip.y+=ip.dy;ip.z+=ip.dz;this._wrap(ip);
+          }
+          // Emit trace entry for the space push before continuing
+          if(tracePre){
+            const rec=ip.toss._rec||{popped:[],pushed:[]};ip.toss._rec=null;
+            ip.traceLog.push({tick:this.tick,ipId:ip.id,x:ip.x,y:ip.y,z:ip.z,code:c,popped:rec.popped,pushed:rec.pushed,dir:null,fullStack:null});
+            if(ip.traceLog.length>10000)ip.traceLog.shift();
+          }
+          if(ip.alive){
+            if(ip._fork){this._advance(ip._fork);next.push(ip._fork);ip._fork=null;}
+            next.push(ip);
+          }else this.deadIps.push(ip);
+          continue;
+        }
+        else{ip.toss.push(c);}
+      }else{
+        this.exec.run(c,ip);
+      }
+      // — Trace post —
+      if(tracePre){
+        const rec=ip.toss._rec||{popped:[],pushed:[]};
+        ip.toss._rec=null;
+        const entry={
+          tick:this.tick,ipId:ip.id,
+          x:ip.x,y:ip.y,z:ip.z,
+          code:c,
+          popped:rec.popped,pushed:rec.pushed,
+          dir:null,
+          fullStack:null
+        };
+        // Direction change?
+        if(ip.dx!==tracePre.ddx||ip.dy!==tracePre.ddy||ip.dz!==tracePre.ddz){
+          entry.dir={
+            from:{dx:tracePre.ddx,dy:tracePre.ddy,dz:tracePre.ddz},
+            to:{dx:ip.dx,dy:ip.dy,dz:ip.dz},
+            by:Interpreter._dirCause(c)||'?'
+          };
+        }
+        if(doTrace){
+          ip.traceLog.push(entry);
+          if(ip.traceLog.length>10000)ip.traceLog.shift();
+        }
+      }
+      if(ip.alive){
+        this._advance(ip);
+        if(ip._fork){this._advance(ip._fork);next.push(ip._fork);ip._fork=null;}
+        next.push(ip);
+      }else this.deadIps.push(ip);
+    }
+    this.ips=next;
+    if(!next.length&&!this.halted){this.halted=true;if(this.onHalt)this.onHalt(0);}
+  }
+  emit(s){this.output+=s;if(this.onOut)this.onOut(s);}
+  readChar(){if(this.inputPos>=this.inputBuf.length)return null;return this.inputBuf.charCodeAt(this.inputPos++);}
+  readInt(){const s=this.inputBuf.substring(this.inputPos);const m=s.match(/([+\-]?\d+)/);if(!m){this.inputPos=this.inputBuf.length;return null;}const idx=s.indexOf(m[0]);this.inputPos+=idx+m[0].length;return parseInt(m[0],10);}
+  feedInput(s){this.inputBuf+=s+'\n';}
+  clearInput(){this.inputBuf='';this.inputPos=0;}
+  get inputRemaining(){return Math.max(0,this.inputBuf.length-this.inputPos);}
+  get inputPreview(){return this.inputBuf.slice(this.inputPos);}
+}
+
+
+// ── Theme definitions ────────────────────────────────────
+
+const THEMES = {
+  ocean:{
+    name:'Ocean Dark',
+    vars:{
+      '--bg0':'#0c1420','--bg1':'#0e1828','--bg2':'#0f1c2e','--border':'#1e3a5a',
+      '--text':'#a8c8e8','--text-dim':'#5a9aca','--text-muted':'#2a5070',
+      '--lbl-color':'#3a6a9a','--accent':'#2d6eb8',
+      '--btn-bg':'#152030','--btn-border':'#2a4a6a','--btn-hover':'#1e3048',
+      '--active-bg':'#1a3d6e','--active-text':'#7ec8f8','--active-border':'#2d6eb8',
+      '--danger-bg':'#4a1010','--danger-text':'#f88888','--danger-border':'#8a2020','--danger-hover':'#5a1818',
+      '--out-color':'#50e890','--in-color':'#5a9aca',
+      '--input-bg':'#0a1018','--cell-bg':'#111c2c',
+      '--tab-open-bg':'#152a40','--vtab-text':'#5a9aca','--vtab-open-text':'#7ec8f8',
+      '--phdr-color':'#3a80c8','--stack-lbl':'#3a80c8',
+      '--stack-val':'#6ab8e8','--stack-idx':'#3a6090','--stack-ch':'#8ad8fc',
+      '--ref-char':'#f8e888','--ref-title':'#5a9aca',
+    },
+    c:{bg:'#0e1828',cellEmpty:'#111c2c',cellFilled:'#182438',cellBorder:'#1e3a5a',
+       cellText:'#d8e8f8',cellSpecial:'#4a7aaa',cursorBg:'#3d2800',cursorBorder:'#f8a020',
+       selBg:'#1e3d6a',selBorder:'#3878d8',rulerMaj:'#4a7aaa',rulerMin:'#2a4a6a'},
+    title:'TREFUNGE-98', titleMain:'#2888c8', titleSub:'#58b8e8',
+    special:null,
+  },
+  phosphor:{
+    name:'Phosphor Green',
+    vars:{
+      '--bg0':'#020a02','--bg1':'#030f03','--bg2':'#040d04','--border':'#0a3a0a',
+      '--text':'#00dd44','--text-dim':'#009930','--text-muted':'#005018',
+      '--lbl-color':'#008828','--accent':'#00aa33',
+      '--btn-bg':'#041004','--btn-border':'#0a3a0a','--btn-hover':'#082008',
+      '--active-bg':'#0a3010','--active-text':'#00ff60','--active-border':'#00cc40',
+      '--danger-bg':'#280000','--danger-text':'#ff4444','--danger-border':'#880000','--danger-hover':'#380000',
+      '--out-color':'#00ff66','--in-color':'#00aa33',
+      '--input-bg':'#020802','--cell-bg':'#041004',
+      '--tab-open-bg':'#082010','--vtab-text':'#008828','--vtab-open-text':'#00cc44',
+      '--phdr-color':'#00cc44','--stack-lbl':'#00aa33',
+      '--stack-val':'#00dd44','--stack-idx':'#006622','--stack-ch':'#00ff88',
+      '--ref-char':'#88ff44','--ref-title':'#00aa33',
+    },
+    c:{bg:'#030f03',cellEmpty:'#050f05',cellFilled:'#081508',cellBorder:'#0a3a0a',
+       cellText:'#00dd44',cellSpecial:'#007822',cursorBg:'#002800',cursorBorder:'#00ff80',
+       selBg:'#003808',selBorder:'#00cc40',rulerMaj:'#009930',rulerMin:'#004a15'},
+    title:'TREFUNGE-98', titleMain:'#00cc44', titleSub:'#00ff66',
+    special:null,
+  },
+  amber:{
+    name:'Amber Terminal',
+    vars:{
+      '--bg0':'#0a0800','--bg1':'#0f0c00','--bg2':'#120e00','--border':'#3a2800',
+      '--text':'#ffb830','--text-dim':'#cc8800','--text-muted':'#5a3a00',
+      '--lbl-color':'#aa7000','--accent':'#cc8800',
+      '--btn-bg':'#1a1200','--btn-border':'#3a2800','--btn-hover':'#221800',
+      '--active-bg':'#3a2200','--active-text':'#ffcc44','--active-border':'#cc8800',
+      '--danger-bg':'#280000','--danger-text':'#ff6644','--danger-border':'#880000','--danger-hover':'#380000',
+      '--out-color':'#ffcc44','--in-color':'#cc8800',
+      '--input-bg':'#080600','--cell-bg':'#0f0c00',
+      '--tab-open-bg':'#2a1a00','--vtab-text':'#aa7000','--vtab-open-text':'#ffcc44',
+      '--phdr-color':'#ffaa22','--stack-lbl':'#cc8800',
+      '--stack-val':'#ffb830','--stack-idx':'#7a5000','--stack-ch':'#ffdd88',
+      '--ref-char':'#ffdd44','--ref-title':'#cc8800',
+    },
+    c:{bg:'#0f0c00',cellEmpty:'#141000',cellFilled:'#1c1600',cellBorder:'#3a2800',
+       cellText:'#ffb830',cellSpecial:'#886000',cursorBg:'#2a1600',cursorBorder:'#ffdd00',
+       selBg:'#2a1a00',selBorder:'#cc8800',rulerMaj:'#cc8800',rulerMin:'#5a3a00'},
+    title:'TREFUNGE-98', titleMain:'#ffaa22', titleSub:'#ffcc44',
+    special:null,
+  },
+  nord:{
+    name:'Nord',
+    vars:{
+      '--bg0':'#2e3440','--bg1':'#313745','--bg2':'#272c36','--border':'#4c566a',
+      '--text':'#d8dee9','--text-dim':'#88c0d0','--text-muted':'#4c566a',
+      '--lbl-color':'#7b8aa0','--accent':'#5e81ac',
+      '--btn-bg':'#3b4252','--btn-border':'#4c566a','--btn-hover':'#434c5e',
+      '--active-bg':'#4a6890','--active-text':'#eceff4','--active-border':'#81a1c1',
+      '--danger-bg':'#5a2020','--danger-text':'#bf616a','--danger-border':'#8a2828','--danger-hover':'#6a2828',
+      '--out-color':'#a3be8c','--in-color':'#81a1c1',
+      '--input-bg':'#272c36','--cell-bg':'#323844',
+      '--tab-open-bg':'#3a4860','--vtab-text':'#7b8aa0','--vtab-open-text':'#88c0d0',
+      '--phdr-color':'#81a1c1','--stack-lbl':'#5e81ac',
+      '--stack-val':'#88c0d0','--stack-idx':'#4c566a','--stack-ch':'#8fbcbb',
+      '--ref-char':'#ebcb8b','--ref-title':'#81a1c1',
+    },
+    c:{bg:'#313745',cellEmpty:'#323844',cellFilled:'#3b4252',cellBorder:'#4c566a',
+       cellText:'#eceff4',cellSpecial:'#81a1c1',cursorBg:'#4c3800',cursorBorder:'#ebcb8b',
+       selBg:'#3b4f6a',selBorder:'#5e81ac',rulerMaj:'#81a1c1',rulerMin:'#4c566a'},
+    title:'TREFUNGE-98', titleMain:'#88c0d0', titleSub:'#81a1c1',
+    special:null,
+  },
+  solarized:{
+    name:'Solarized Dark',
+    vars:{
+      '--bg0':'#002b36','--bg1':'#00303e','--bg2':'#073642','--border':'#194550',
+      '--text':'#93a1a1','--text-dim':'#657b83','--text-muted':'#2a5060',
+      '--lbl-color':'#586e75','--accent':'#268bd2',
+      '--btn-bg':'#073642','--btn-border':'#194550','--btn-hover':'#0d4052',
+      '--active-bg':'#0a4870','--active-text':'#93a1a1','--active-border':'#268bd2',
+      '--danger-bg':'#400a0a','--danger-text':'#dc322f','--danger-border':'#8a2020','--danger-hover':'#501010',
+      '--out-color':'#859900','--in-color':'#2aa198',
+      '--input-bg':'#002330','--cell-bg':'#003848',
+      '--tab-open-bg':'#0a3848','--vtab-text':'#586e75','--vtab-open-text':'#93a1a1',
+      '--phdr-color':'#268bd2','--stack-lbl':'#2aa198',
+      '--stack-val':'#93a1a1','--stack-idx':'#586e75','--stack-ch':'#2aa198',
+      '--ref-char':'#b58900','--ref-title':'#2aa198',
+    },
+    c:{bg:'#00303e',cellEmpty:'#003848',cellFilled:'#073642',cellBorder:'#194550',
+       cellText:'#93a1a1',cellSpecial:'#586e75',cursorBg:'#2a1800',cursorBorder:'#cb4b16',
+       selBg:'#003857',selBorder:'#268bd2',rulerMaj:'#586e75',rulerMin:'#2a5060'},
+    title:'TREFUNGE-98', titleMain:'#268bd2', titleSub:'#2aa198',
+    special:null,
+  },
+  dracula:{
+    name:'Dracula',
+    vars:{
+      '--bg0':'#282a36','--bg1':'#2c2e3b','--bg2':'#21222c','--border':'#44475a',
+      '--text':'#f8f8f2','--text-dim':'#bd93f9','--text-muted':'#6272a4',
+      '--lbl-color':'#6272a4','--accent':'#bd93f9',
+      '--btn-bg':'#363848','--btn-border':'#44475a','--btn-hover':'#44475a',
+      '--active-bg':'#503870','--active-text':'#f8f8f2','--active-border':'#bd93f9',
+      '--danger-bg':'#4a1020','--danger-text':'#ff79c6','--danger-border':'#8a2040','--danger-hover':'#5a1828',
+      '--out-color':'#50fa7b','--in-color':'#8be9fd',
+      '--input-bg':'#21222c','--cell-bg':'#2c2e3b',
+      '--tab-open-bg':'#363855','--vtab-text':'#6272a4','--vtab-open-text':'#bd93f9',
+      '--phdr-color':'#bd93f9','--stack-lbl':'#8be9fd',
+      '--stack-val':'#f8f8f2','--stack-idx':'#6272a4','--stack-ch':'#8be9fd',
+      '--ref-char':'#f1fa8c','--ref-title':'#8be9fd',
+    },
+    c:{bg:'#2c2e3b',cellEmpty:'#2e3040',cellFilled:'#363848',cellBorder:'#44475a',
+       cellText:'#f8f8f2',cellSpecial:'#6272a4',cursorBg:'#3a1a2a',cursorBorder:'#ff79c6',
+       selBg:'#38394f',selBorder:'#bd93f9',rulerMaj:'#6272a4',rulerMin:'#44475a'},
+    title:'TREFUNGE-98', titleMain:'#bd93f9', titleSub:'#ff79c6',
+    special:null,
+  },
+  monokai:{
+    name:'Monokai',
+    vars:{
+      '--bg0':'#272822','--bg1':'#2c2d27','--bg2':'#1e1f1a','--border':'#49483e',
+      '--text':'#f8f8f2','--text-dim':'#a6e22e','--text-muted':'#75715e',
+      '--lbl-color':'#75715e','--accent':'#66d9e8',
+      '--btn-bg':'#33342d','--btn-border':'#49483e','--btn-hover':'#3d3e36',
+      '--active-bg':'#3d4030','--active-text':'#a6e22e','--active-border':'#a6e22e',
+      '--danger-bg':'#3a1000','--danger-text':'#f92672','--danger-border':'#8a1040','--danger-hover':'#4a1808',
+      '--out-color':'#a6e22e','--in-color':'#66d9e8',
+      '--input-bg':'#1e1f1a','--cell-bg':'#2c2d27',
+      '--tab-open-bg':'#363730','--vtab-text':'#75715e','--vtab-open-text':'#a6e22e',
+      '--phdr-color':'#66d9e8','--stack-lbl':'#66d9e8',
+      '--stack-val':'#f8f8f2','--stack-idx':'#75715e','--stack-ch':'#e6db74',
+      '--ref-char':'#fd971f','--ref-title':'#66d9e8',
+    },
+    c:{bg:'#2c2d27',cellEmpty:'#2e2f29',cellFilled:'#33342d',cellBorder:'#49483e',
+       cellText:'#f8f8f2',cellSpecial:'#75715e',cursorBg:'#3a1800',cursorBorder:'#fd971f',
+       selBg:'#3a3a2e',selBorder:'#a6e22e',rulerMaj:'#75715e',rulerMin:'#49483e'},
+    title:'TREFUNGE-98', titleMain:'#a6e22e', titleSub:'#66d9e8',
+    special:null,
+  },
+  hcLight:{
+    name:'High Contrast Light',
+    vars:{
+      '--bg0':'#f0f0f0','--bg1':'#ffffff','--bg2':'#e0e8f0','--border':'#aaaaaa',
+      '--text':'#111111','--text-dim':'#333333','--text-muted':'#777777',
+      '--lbl-color':'#555555','--accent':'#0044cc',
+      '--btn-bg':'#e8e8e8','--btn-border':'#999999','--btn-hover':'#d8d8e8',
+      '--active-bg':'#0044cc','--active-text':'#ffffff','--active-border':'#002288',
+      '--danger-bg':'#cc0000','--danger-text':'#ffffff','--danger-border':'#880000','--danger-hover':'#aa0000',
+      '--out-color':'#006600','--in-color':'#004488',
+      '--input-bg':'#ffffff','--cell-bg':'#f8f8ff',
+      '--tab-open-bg':'#c8d8f0','--vtab-text':'#555555','--vtab-open-text':'#0044cc',
+      '--phdr-color':'#0044cc','--stack-lbl':'#0044cc',
+      '--stack-val':'#111111','--stack-idx':'#555555','--stack-ch':'#007799',
+      '--ref-char':'#aa4400','--ref-title':'#004488',
+    },
+    c:{bg:'#ffffff',cellEmpty:'#f8f8ff',cellFilled:'#eeeeff',cellBorder:'#aaaaaa',
+       cellText:'#111111',cellSpecial:'#555555',cursorBg:'#ffffcc',cursorBorder:'#cc6600',
+       selBg:'#cce0ff',selBorder:'#0044cc',rulerMaj:'#333333',rulerMin:'#888888'},
+    title:'TREFUNGE-98', titleMain:'#0044cc', titleSub:'#0066ee',
+    special:null,
+  },
+  synthwave:{
+    name:'Synthwave',
+    vars:{
+      '--bg0':'#1a0533','--bg1':'#1f0a3a','--bg2':'#160428','--border':'#5a0068',
+      '--text':'#f0e0ff','--text-dim':'#cc88ff','--text-muted':'#7a3090',
+      '--lbl-color':'#9a40b0','--accent':'#ff2d78',
+      '--btn-bg':'#280d4a','--btn-border':'#5a0068','--btn-hover':'#320a5a',
+      '--active-bg':'#600080','--active-text':'#f0e0ff','--active-border':'#cc00ff',
+      '--danger-bg':'#440000','--danger-text':'#ff2d78','--danger-border':'#880022','--danger-hover':'#550008',
+      '--out-color':'#00e5ff','--in-color':'#ff2d78',
+      '--input-bg':'#120228','--cell-bg':'#1f0a3a',
+      '--tab-open-bg':'#300855','--vtab-text':'#7a3090','--vtab-open-text':'#cc88ff',
+      '--phdr-color':'#cc00ff','--stack-lbl':'#00e5ff',
+      '--stack-val':'#f0e0ff','--stack-idx':'#7a3090','--stack-ch':'#00e5ff',
+      '--ref-char':'#ff2d78','--ref-title':'#00e5ff',
+    },
+    c:{bg:'#1f0a3a',cellEmpty:'#220c40',cellFilled:'#280d4a',cellBorder:'#5a0068',
+       cellText:'#f0e0ff',cellSpecial:'#9a40b0',cursorBg:'#330a00',cursorBorder:'#ff2d78',
+       selBg:'#2a0048',selBorder:'#00e5ff',rulerMaj:'#cc00aa',rulerMin:'#660055'},
+    title:'TREFUNGE-98', titleMain:'#ff2d78', titleSub:'#00e5ff',
+    special:null,
+  },
+  ibm5250:{
+    name:'IBM 5250',
+    vars:{
+      '--bg0':'#001400','--bg1':'#001a00','--bg2':'#001200','--border':'#004400',
+      '--text':'#00bb00','--text-dim':'#009900','--text-muted':'#004400',
+      '--lbl-color':'#006600','--accent':'#00dd00',
+      '--btn-bg':'#001e00','--btn-border':'#004400','--btn-hover':'#002800',
+      '--active-bg':'#003800','--active-text':'#00ff00','--active-border':'#00aa00',
+      '--danger-bg':'#280000','--danger-text':'#ff4444','--danger-border':'#880000','--danger-hover':'#380000',
+      '--out-color':'#00ff00','--in-color':'#00aa00',
+      '--input-bg':'#001000','--cell-bg':'#001800',
+      '--tab-open-bg':'#003000','--vtab-text':'#006600','--vtab-open-text':'#00cc00',
+      '--phdr-color':'#00cc00','--stack-lbl':'#009900',
+      '--stack-val':'#00bb00','--stack-idx':'#005500','--stack-ch':'#00ff88',
+      '--ref-char':'#00ff44','--ref-title':'#009900',
+    },
+    c:{bg:'#001a00',cellEmpty:'#001e00',cellFilled:'#002800',cellBorder:'#004400',
+       cellText:'#00bb00',cellSpecial:'#006600',cursorBg:'#003300',cursorBorder:'#00ff00',
+       selBg:'#003800',selBorder:'#00aa00',rulerMaj:'#009900',rulerMin:'#004400'},
+    title:'TREFUNGE-98', titleMain:'#00cc00', titleSub:'#00ff00',
+    special:null,
+  },
+  win98:{
+    name:'Windows Classic',
+    vars:{
+      '--bg0':'#008080','--bg1':'#d4d0c8','--bg2':'#c0c0c0','--border':'#888888',
+      '--text':'#000000','--text-dim':'#222222','--text-muted':'#666666',
+      '--lbl-color':'#000080','--accent':'#000080',
+      '--btn-bg':'#c0c0c0','--btn-border':'#dfdfdf','--btn-hover':'#d0d0d0',
+      '--active-bg':'#000080','--active-text':'#ffffff','--active-border':'#0000aa',
+      '--danger-bg':'#cc0000','--danger-text':'#ffffff','--danger-border':'#880000','--danger-hover':'#aa0000',
+      '--out-color':'#006600','--in-color':'#000080',
+      '--input-bg':'#ffffff','--cell-bg':'#ffffff',
+      '--tab-open-bg':'#b0b0b8','--vtab-text':'#000000','--vtab-open-text':'#000080',
+      '--phdr-color':'#ffffff','--stack-lbl':'#000080',
+      '--stack-val':'#000000','--stack-idx':'#555555','--stack-ch':'#000080',
+      '--ref-char':'#800000','--ref-title':'#000080',
+    },
+    c:{bg:'#d4d0c8',cellEmpty:'#ffffff',cellFilled:'#eeeeee',cellBorder:'#999999',
+       cellText:'#000000',cellSpecial:'#444444',cursorBg:'#ffffcc',cursorBorder:'#000080',
+       selBg:'#000080',selBorder:'#0000cc',rulerMaj:'#000080',rulerMin:'#666666'},
+    title:'TREFUNGE-98', titleMain:'#000080', titleSub:'#000099',
+    special:'win98',
+  },
+};
+
+
+// ── App state · Tabs · Undo · Execution control ──────────
+// Requires: funge-space.js, interpreter.js
+
+/* ═══════════════════════════════════════════════════════════
+   APP STATE
+   ═══════════════════════════════════════════════════════════ */
+let editSpace=new FungeSpace();
+
+/* ═══════════════════════════════════════════════════════════
+   UNDO / REDO
+   Each entry: {deltas:[{x,y,z,from,to}]}
+   undoPtr points to the next slot to undo (i.e. top of stack)
+   ═══════════════════════════════════════════════════════════ */
+const UNDO_LIMIT=200;
+let undoStack=[],undoPtr=-1; // undoPtr = index of last committed action
+let _pendingDeltas=null;      // deltas accumulating for current typing burst
+let _burstTimer=null;         // timer to commit burst on idle
+
+function _commitPending(){
+  if(!_pendingDeltas||!_pendingDeltas.length){_pendingDeltas=null;return;}
+  // Trim redo history
+  undoStack.splice(undoPtr+1);
+  undoStack.push({deltas:_pendingDeltas});
+  if(undoStack.length>UNDO_LIMIT)undoStack.shift();
+  undoPtr=undoStack.length-1;
+  _pendingDeltas=null;
+}
+function _flushBurst(){clearTimeout(_burstTimer);_burstTimer=null;_commitPending();}
+
+// Call this instead of editSpace.set() for undoable edits
+function updateUndoButtons(){
+  const u=document.getElementById('btnUndo'),r=document.getElementById('btnRedo');
+  if(u)u.disabled=undoPtr<0;
+  if(r)r.disabled=undoPtr>=undoStack.length-1;
+}
+function _pushToStack(deltas){
+  undoStack.splice(undoPtr+1);
+  undoStack.push({deltas});
+  if(undoStack.length>UNDO_LIMIT)undoStack.shift();
+  undoPtr=undoStack.length-1;
+  updateUndoButtons();
+}
+// grouping=true: merge into current burst (typing); false: commit immediately (paste, delete-sel, load)
+function undoableSet(x,y,z,code,grouping=false){
+  const from=editSpace.get(x,y,z);
+  editSpace.set(x,y,z,code);
+  if(from===code)return; // no change
+  if(!grouping){
+    _flushBurst();
+    _pushToStack([{x,y,z,from,to:code}]);
+  }else{
+    if(!_pendingDeltas)_pendingDeltas=[];
+    _pendingDeltas.push({x,y,z,from,to:code});
+    clearTimeout(_burstTimer);
+    _burstTimer=setTimeout(_flushBurst,600);
+  }
+}
+function _commitPending(){
+  if(!_pendingDeltas||!_pendingDeltas.length){_pendingDeltas=null;return;}
+  _pushToStack(_pendingDeltas);
+  _pendingDeltas=null;
+}
+function _flushBurst(){clearTimeout(_burstTimer);_burstTimer=null;_commitPending();}
+function undoableClear(){
+  _flushBurst();
+  const deltas=[];
+  editSpace.data.forEach((code,k)=>{const[x,y,z]=k.split('|').map(Number);deltas.push({x,y,z,from:code,to:32});});
+  editSpace.data.clear();editSpace._b=null;
+  if(!deltas.length)return;
+  _pushToStack(deltas);
+}
+function undoableLoad(text,dims){
+  _flushBurst();
+  const before=new Map(editSpace.data);
+  editSpace.load(text,dims);
+  const after=new Map(editSpace.data);
+  const deltas=[];
+  const allKeys=new Set([...before.keys(),...after.keys()]);
+  allKeys.forEach(k=>{const bv=before.get(k)??32,av=after.get(k)??32;if(bv!==av){const[x,y,z]=k.split('|').map(Number);deltas.push({x,y,z,from:bv,to:av});}});
+  if(deltas.length)_pushToStack(deltas);
+}
+function doUndo(){
+  _flushBurst();
+  if(undoPtr<0)return;
+  const{deltas}=undoStack[undoPtr];
+  deltas.slice().reverse().forEach(d=>editSpace.set(d.x,d.y,d.z,d.from));
+  undoPtr--;
+  updateUndoButtons();refresh();
+}
+function doRedo(){
+  _flushBurst();
+  if(undoPtr>=undoStack.length-1)return;
+  undoPtr++;
+  const{deltas}=undoStack[undoPtr];
+  deltas.forEach(d=>editSpace.set(d.x,d.y,d.z,d.to));
+  updateUndoButtons();refresh();
+}
+let interp=null,execMode='idle',itvId=null,appMode='edit',speed=8,runReset=true;
+let traceGlobal=false;
+let breakpoints=[];let _bpNextId=0;
+let _traceViewerIpId=null;
+let findMatches=[],findIdx=0,findChar=null;
+let vx=0,vy=0,vz=0,cursorX=null,cursorY=null,cursorZ=null;
+let selSet=new Set(),blueprints=[];
+
+/* ═══════════════════════════════════════════════════════════
+   PROGRAM TABS
+   Per-tab: editSpace, interp, execMode, appMode, cursor/viewport,
+            selSet, undo, find, breakpoints, trace, I/O
+   Shared: blueprints, cellSize, theme, negSpace, fungeDims
+   ═══════════════════════════════════════════════════════════ */
+class Tab{
+  constructor(name='Program 1'){
+    this.name=name;
+    this.editSpace=new FungeSpace();
+    this.interp=null;this.execMode='idle';this.appMode='edit';
+    this.cursorX=null;this.cursorY=null;this.cursorZ=null;
+    this.vx=0;this.vy=0;this.vz=0;
+    this.selSet=new Set();
+    this.undoStack=[];this.undoPtr=-1;this._pendingDeltas=null;
+    this.findChar=null;this.findMatches=[];this.findIdx=0;
+    this.breakpoints=[];this._bpNextId=0;
+    this.traceGlobal=false;
+    this._lastOutputLen=0;
+    this.inputLine='';this.outputText='';
+  }
+}
+let tabs=[new Tab()];
+let activeTabIdx=0;
+// Point initial globals at the first tab's state
+editSpace=tabs[0].editSpace;
+
+function _saveTab(i){
+  _flushBurst();
+  const t=tabs[i];
+  t.editSpace=editSpace;t.interp=interp;t.execMode=execMode;t.appMode=appMode;
+  t.cursorX=cursorX;t.cursorY=cursorY;t.cursorZ=cursorZ;
+  t.vx=vx;t.vy=vy;t.vz=vz;
+  t.selSet=selSet;
+  t.undoStack=undoStack;t.undoPtr=undoPtr;t._pendingDeltas=_pendingDeltas;
+  t.findChar=findChar;t.findMatches=findMatches;t.findIdx=findIdx;
+  t.breakpoints=breakpoints;t._bpNextId=_bpNextId;
+  t.traceGlobal=traceGlobal;
+  t._lastOutputLen=_lastOutputLen;
+  t.inputLine=document.getElementById('inline').value;
+  if(interp)t.outputText=interp.output;
+}
+function _loadTab(i){
+  const t=tabs[i];
+  editSpace=t.editSpace;interp=t.interp;execMode=t.execMode;appMode=t.appMode;
+  cursorX=t.cursorX;cursorY=t.cursorY;cursorZ=t.cursorZ;
+  vx=t.vx;vy=t.vy;vz=t.vz;
+  selSet=t.selSet;
+  undoStack=t.undoStack;undoPtr=t.undoPtr;_pendingDeltas=t._pendingDeltas;_burstTimer=null;
+  findChar=t.findChar;findMatches=t.findMatches;findIdx=t.findIdx;
+  breakpoints=t.breakpoints;_bpNextId=t._bpNextId;
+  traceGlobal=t.traceGlobal;
+  _lastOutputLen=t._lastOutputLen;
+  document.getElementById('inline').value=t.inputLine;
+  document.getElementById('chkTrace').checked=traceGlobal;
+  // Restore output display
+  const pre=document.getElementById('outpre');
+  pre.textContent=interp?interp.output:t.outputText;
+}
+function switchTab(i){
+  if(i===activeTabIdx)return;
+  stopInterval();
+  _saveTab(activeTabIdx);
+  activeTabIdx=i;
+  _loadTab(i);
+  renderTabBar();updateUndoButtons();
+  // Close find bar between tabs to avoid stale state
+  document.getElementById('findbar').classList.remove('open');
+  refresh();
+}
+function newTab(){
+  stopInterval();_saveTab(activeTabIdx);
+  const t=new Tab(`Program ${tabs.length+1}`);
+  tabs.push(t);activeTabIdx=tabs.length-1;
+  // Prime globals from new tab
+  editSpace=t.editSpace;interp=null;execMode='idle';appMode='edit';
+  cursorX=null;cursorY=null;cursorZ=null;vx=0;vy=0;vz=0;
+  selSet=new Set();undoStack=[];undoPtr=-1;_pendingDeltas=null;_burstTimer=null;
+  findChar=null;findMatches=[];findIdx=0;
+  breakpoints=[];_bpNextId=0;traceGlobal=false;_lastOutputLen=0;
+  document.getElementById('inline').value='';
+  document.getElementById('outpre').textContent='';
+  document.getElementById('chkTrace').checked=false;
+  renderTabBar();updateUndoButtons();refresh();triggerAutosave();
+}
+function closeTab(i){
+  if(tabs.length===1)return;
+  stopInterval();
+  tabs.splice(i,1);
+  if(activeTabIdx>=tabs.length)activeTabIdx=tabs.length-1;
+  else if(activeTabIdx>i)activeTabIdx--;
+  _loadTab(activeTabIdx);
+  renderTabBar();updateUndoButtons();refresh();triggerAutosave();
+}
+function renderTabBar(){
+  const bar=document.getElementById('programtabbar');
+  bar.innerHTML='';
+  tabs.forEach((t,i)=>{
+    const div=document.createElement('div');
+    div.className='ptab'+(i===activeTabIdx?' active':'');
+    div.ondblclick=e=>{e.stopPropagation();const n=prompt('Rename tab:',t.name);if(n){t.name=n;if(i===activeTabIdx)tabs[activeTabIdx].name=n;renderTabBar();}};
+    div.onclick=e=>{if(e.detail===1)switchTab(i);};
+    const nm=document.createElement('span');nm.className='ptab-name';nm.textContent=t.name;
+    div.appendChild(nm);
+    if(tabs.length>1){
+      const x=document.createElement('span');x.className='ptab-close';x.textContent='✕';
+      x.title='Close tab';
+      x.onclick=e=>{e.stopPropagation();if(confirm(`Close "${t.name}"?`))closeTab(i);};
+      div.appendChild(x);
+    }
+    bar.appendChild(div);
+  });
+  const add=document.createElement('button');add.className='ptab-add';add.textContent='+';add.title='New program tab';
+  add.onclick=newTab;bar.appendChild(add);
+}
+let showFlowGhost=false;
+let showHotpath=false;
+let hotpathIpColor=false;
+let showPgFlash=true;
+let _hoverCell=null;
+let fungeDims=3; // 1=Unefunge, 2=Befunge, 3=Trefunge
+let negSpace=false; // allow negative funge-space coordinates in editor
+const panels={bp:{open:true,width:200},ascii:{open:false,width:270},ref:{open:false,width:250},opts:{open:false,width:230}};
+let cellSize=20,uiScale=1.15;
+let currentThemeKey='ocean';
+let TC={}; // canvas theme colors — set by applyTheme()
+
+let shakeFrames=0,shakeOffset={x:0,y:0};
+const SHAKE=[4,-4,3,-3,2,-2,1,-1,0];
+function triggerShake(){shakeFrames=SHAKE.length;requestAnimationFrame(shakeStep);}
+function shakeStep(){if(shakeFrames<=0){shakeOffset={x:0,y:0};drawGrid();return;}shakeOffset={x:SHAKE[SHAKE.length-shakeFrames],y:0};shakeFrames--;drawGrid();requestAnimationFrame(shakeStep);}
+
+const EDGE_PAD=5;
+// Teleport viewport to centre on an IP (called from stack panel click)
+function gotoIP(x,y,z){
+  const minV=negSpace?-1e9:0;
+  vx=Math.max(minV,x-Math.floor(cols/2));
+  vy=Math.max(minV,y-Math.floor(rows/2));
+  vz=negSpace?z:Math.max(0,z);
+  canvas.focus();refresh();
+}
+function followCursor(){
+  if(cursorX===null)return;
+  const minV=negSpace?-1e9:0;
+  if(cursorX<vx+EDGE_PAD)        vx=Math.max(minV,cursorX-EDGE_PAD);
+  if(cursorX>vx+cols-1-EDGE_PAD) vx=cursorX-(cols-1-EDGE_PAD);
+  if(cursorY<vy+EDGE_PAD)        vy=Math.max(minV,cursorY-EDGE_PAD);
+  if(cursorY>vy+rows-1-EDGE_PAD) vy=cursorY-(rows-1-EDGE_PAD);
+  if(cursorZ!==vz)               vz=negSpace?cursorZ:Math.max(0,cursorZ);
+}
+
+const WRITE_DIRS=[
+  {label:'→',dx:1,dy:0,dz:0},{label:'←',dx:-1,dy:0,dz:0},
+  {label:'↓',dx:0,dy:1,dz:0},{label:'↑',dx:0,dy:-1,dz:0},
+  {label:'↘',dx:1,dy:1,dz:0},{label:'↗',dx:1,dy:-1,dz:0},
+  {label:'↙',dx:-1,dy:1,dz:0},{label:'↖',dx:-1,dy:-1,dz:0},
+  {label:'⊕z',dx:0,dy:0,dz:1},{label:'⊖z',dx:0,dy:0,dz:-1},
+];
+const AUTO_DIR_MAP={62:{dx:1,dy:0,dz:0},60:{dx:-1,dy:0,dz:0},118:{dx:0,dy:1,dz:0},94:{dx:0,dy:-1,dz:0},104:{dx:0,dy:0,dz:1},108:{dx:0,dy:0,dz:-1}};
+let wDir=WRITE_DIRS[0],autoDir=false,autoDirStringPaused=false,autoDirSkipNext=false;
+
+editSpace.load('"Hello, World!">:#,_@', fungeDims);
+
+/* ═══════════════════════════════════════════════════════════
+   APPLY THEME
+   ═══════════════════════════════════════════════════════════ */
+function applyTheme(key){
+  currentThemeKey=key;
+  const t=THEMES[key];
+  const root=document.documentElement;
+  for(const[k,v]of Object.entries(t.vars)) root.style.setProperty(k,v);
+  TC=t.c;
+  document.body.dataset.theme=t.special||'';
+  // update title
+  const titleEl=document.getElementById('appTitle');
+  titleEl.innerHTML=`<span style="color:${t.titleMain}">TREFUNGE</span><span style="color:${t.titleSub}">-98</span>`;
+  // update theme grid selection
+  document.querySelectorAll('.theme-btn').forEach(b=>{
+    b.classList.toggle('active',b.dataset.themeKey===key);
+  });
+  refresh();
+}
+
+/* ═══════════════════════════════════════════════════════════
+   APPLY UI SCALE (zoom on #app)
+   ═══════════════════════════════════════════════════════════ */
+function applyUIScale(pct){
+  uiScale=pct/100;
+  const app=document.getElementById('app');
+  app.style.zoom=uiScale;
+  app.style.height=`calc(${100/uiScale}vh)`;
+  requestAnimationFrame(()=>requestAnimationFrame(resizeCanvas));
+}
+
+/* ═══════════════════════════════════════════════════════════
+   PANEL SYSTEM
+   ═══════════════════════════════════════════════════════════ */
+function togglePanel(id){panels[id].open=!panels[id].open;applyPanelStates();resizeCanvas();}
+function applyPanelStates(){
+  for(const[id,p]of Object.entries(panels)){
+    const panel=document.getElementById('panel-'+id);
+    const handle=document.getElementById('handle-'+id);
+    const tab=document.getElementById('tab-'+id);
+    if(p.open){panel.classList.remove('closed');panel.style.width=p.width+'px';handle.classList.remove('closed');tab.classList.add('open');}
+    else{panel.classList.add('closed');handle.classList.add('closed');tab.classList.remove('open');}
+  }
+}
+function makeResizable(panelId){
+  const handle=document.getElementById('handle-'+panelId);
+  let resizing=false,startX=0,startW=0;
+  handle.addEventListener('mousedown',e=>{if(!panels[panelId].open)return;resizing=true;startX=e.clientX;startW=panels[panelId].width;e.preventDefault();});
+  document.addEventListener('mousemove',e=>{if(!resizing)return;panels[panelId].width=Math.max(150,Math.min(600,startW+(startX-e.clientX)));document.getElementById('panel-'+panelId).style.width=panels[panelId].width+'px';if(panelId==='bp')renderBPs();resizeCanvas();});
+  document.addEventListener('mouseup',()=>{resizing=false;});
+}
+['bp','ascii','ref','opts'].forEach(makeResizable);
+
+
+// ── Shared state object for cross-module access ──────────────
+const STATE = {
+  get editSpace(){ return editSpace; },
+  set editSpace(v){ editSpace=v; },
+  get interp(){ return interp; },
+  set interp(v){ interp=v; },
+  get execMode(){ return execMode; },
+  set execMode(v){ execMode=v; },
+  get appMode(){ return appMode; },
+  set appMode(v){ appMode=v; },
+  get speed(){ return speed; },
+  set speed(v){ speed=v; },
+  get runReset(){ return runReset; },
+  set runReset(v){ runReset=v; },
+  get traceGlobal(){ return traceGlobal; },
+  set traceGlobal(v){ traceGlobal=v; },
+  get breakpoints(){ return breakpoints; },
+  get tabs(){ return tabs; },
+  get activeTabIdx(){ return activeTabIdx; },
+  set activeTabIdx(v){ activeTabIdx=v; },
+  get findMatches(){ return findMatches; },
+  set findMatches(v){ findMatches=v; },
+  get findIdx(){ return findIdx; },
+  set findIdx(v){ findIdx=v; },
+  get findChar(){ return findChar; },
+  set findChar(v){ findChar=v; },
+  get vx(){ return vx; }, set vx(v){ vx=v; },
+  get vy(){ return vy; }, set vy(v){ vy=v; },
+  get vz(){ return vz; }, set vz(v){ vz=v; },
+  get cursorX(){ return cursorX; }, set cursorX(v){ cursorX=v; },
+  get cursorY(){ return cursorY; }, set cursorY(v){ cursorY=v; },
+  get cursorZ(){ return cursorZ; }, set cursorZ(v){ cursorZ=v; },
+  get selSet(){ return selSet; },
+  get blueprints(){ return blueprints; },
+  get fungeDims(){ return fungeDims; }, set fungeDims(v){ fungeDims=v; },
+  get negSpace(){ return negSpace; }, set negSpace(v){ negSpace=v; },
+  get showFlowGhost(){ return showFlowGhost; }, set showFlowGhost(v){ showFlowGhost=v; },
+  get showHotpath(){ return showHotpath; }, set showHotpath(v){ showHotpath=v; },
+  get hotpathIpColor(){ return hotpathIpColor; }, set hotpathIpColor(v){ hotpathIpColor=v; },
+  get showPgFlash(){ return showPgFlash; }, set showPgFlash(v){ showPgFlash=v; },
+  get cellSize(){ return cellSize; }, set cellSize(v){ cellSize=v; },
+  get uiScale(){ return uiScale; }, set uiScale(v){ uiScale=v; },
+  get currentThemeKey(){ return currentThemeKey; }, set currentThemeKey(v){ currentThemeKey=v; },
+  get TC(){ return TC; }, set TC(v){ TC=v; },
+  get panels(){ return panels; },
+  get _hoverCell(){ return _hoverCell; }, set _hoverCell(v){ _hoverCell=v; },
+  get _ghostHasStrCandidates(){ return _ghostHasStrCandidates; }, set _ghostHasStrCandidates(v){ _ghostHasStrCandidates=v; },
+  get itvId(){ return itvId; }, set itvId(v){ itvId=v; },
+  get _lastOutputLen(){ return _lastOutputLen; }, set _lastOutputLen(v){ _lastOutputLen=v; },
+  get _traceViewerIpId(){ return _traceViewerIpId; }, set _traceViewerIpId(v){ _traceViewerIpId=v; },
+  get wDir(){ return wDir; }, set wDir(v){ wDir=v; },
+  get autoDir(){ return autoDir; }, set autoDir(v){ autoDir=v; },
+  get autoDirStringPaused(){ return autoDirStringPaused; }, set autoDirStringPaused(v){ autoDirStringPaused=v; },
+  get autoDirSkipNext(){ return autoDirSkipNext; }, set autoDirSkipNext(v){ autoDirSkipNext=v; },
+};
+
+
+
+// Unpack frequently-used state refs — grid.js reads these each drawGrid() call
+// so we access them through STATE getters directly in the functions below.
+
+// ── Canvas grid renderer · Ghost overlay · Canvas input ──
+// Requires: funge-space.js, themes.js, app-state.js
+
+/* ═══════════════════════════════════════════════════════════
+   CANVAS GRID
+   ═══════════════════════════════════════════════════════════ */
+const canvas=document.getElementById('grid');
+const ctx=canvas.getContext('2d');
+let cols=40,rows=24;
+
+function resizeCanvas(){
+  const wrap=document.getElementById('gridwrap');
+  canvas.width=wrap.clientWidth;canvas.height=wrap.clientHeight;
+  cols=Math.max(2,Math.floor((canvas.width-28)/cellSize));
+  rows=Math.max(2,Math.floor((canvas.height-16)/cellSize));
+  drawGrid();
+}
+
+function hslAlpha(hsl,a){return hsl.replace('hsl(','hsla(').replace(')',`,${a})`)}
+
+function drawGrid(){
+  const CELL=cellSize;
+  const space=appMode==='run'&&interp?interp.space:editSpace;
+  const ips=appMode==='run'&&interp?interp.ips:[];
+  const W=canvas.width,H=canvas.height;
+  ctx.fillStyle=TC.bg;ctx.fillRect(0,0,W,H);
+  const ipAt=new Map();for(const ip of ips)ipAt.set(`${ip.x}|${ip.y}|${ip.z}`,ip);
+  const rW=28,rH=16;
+  const rulerFs=Math.max(7,Math.round(CELL*0.45));
+  const cellFs=Math.max(8,Math.round(CELL*0.58));
+  ctx.font=`${rulerFs}px monospace`;
+  for(let c=0;c<cols;c++){const wx=vx+c;if(wx%5===0){ctx.fillStyle=wx%10===0?TC.rulerMaj:TC.rulerMin;ctx.textAlign='center';ctx.fillText(String(wx),rW+c*CELL+CELL/2,12);}}
+  for(let r=0;r<rows;r++){const wy=vy+r;if(wy%5===0){ctx.fillStyle=wy%10===0?TC.rulerMaj:TC.rulerMin;ctx.textAlign='right';ctx.fillText(String(wy),rW-3,rH+r*CELL+CELL/2+4);}}
+  ctx.font=`${cellFs}px monospace`;ctx.textAlign='center';
+  for(let r=0;r<rows;r++){
+    for(let c=0;c<cols;c++){
+      const x=vx+c,y=vy+r,z=vz;
+      const ip=ipAt.get(`${x}|${y}|${z}`);
+      const code=space.get(x,y,z);
+      const isSel=selSet.has(`${x},${y},${z}`);
+      const isCur=cursorX===x&&cursorY===y&&cursorZ===z;
+      const px=rW+c*CELL,py=rH+r*CELL;
+      const sx=isCur?shakeOffset.x:0,sy=isCur?shakeOffset.y:0;
+      let bg=TC.cellEmpty;if(code!==32)bg=TC.cellFilled;if(ip)bg=hslAlpha(ip.color,0.14);if(isSel)bg=TC.selBg;if(isCur)bg=TC.cursorBg;
+      // Find highlight
+      const isFindMatch=findChar!==null&&code===findChar;
+      if(isFindMatch)bg='rgba(255,220,0,0.22)';
+      ctx.fillStyle=bg;ctx.fillRect(px+sx,py+sy,CELL,CELL);
+      ctx.strokeStyle=isCur?TC.cursorBorder:isSel?TC.selBorder:isFindMatch?'rgba(255,200,0,0.8)':ip?hslAlpha(ip.color,0.4):TC.cellBorder;
+      ctx.lineWidth=isFindMatch?1.5:1;ctx.strokeRect(px+sx+.5,py+sy+.5,CELL-1,CELL-1);ctx.lineWidth=1;
+      if(code!==32){const ch=code>=33&&code<127?String.fromCharCode(code):'·';ctx.fillStyle=ip?ip.color:(code>127||code<32)?TC.cellSpecial:TC.cellText;ctx.fillText(ch,px+sx+CELL/2,py+sy+CELL/2+4);}
+      if(ip){ctx.fillStyle=ip.color;ctx.beginPath();ctx.arc(px+sx+CELL-4,py+sy+4,2.5,0,Math.PI*2);ctx.fill();}
+      // Breakpoint marker
+      const hasBp=breakpoints.some(bp=>bp.x===x&&bp.y===y&&bp.z===z&&bp.enabled);
+      if(hasBp){ctx.fillStyle='rgba(255,60,60,0.85)';ctx.beginPath();ctx.arc(px+sx+5,py+sy+CELL-5,3.5,0,Math.PI*2);ctx.fill();}
+      // Current find match indicator
+      if(isFindMatch&&findMatches.length>0&&findMatches[findIdx]===`${x},${y},${z}`){
+        ctx.strokeStyle='rgba(255,180,0,1)';ctx.lineWidth=2;ctx.strokeRect(px+sx+1,py+sy+1,CELL-2,CELL-2);ctx.lineWidth=1;
+      }
+    }
+  }
+  // ── Hotpath heatmap overlay ───────────────────────────────
+  if(showHotpath&&appMode==='run'&&interp&&interp.heatmap.size){
+    let maxVisits=0;
+    interp.heatmap.forEach(ipMap=>ipMap.forEach(v=>{if(v>maxVisits)maxVisits=v;}));
+    const logMax=Math.log1p(maxVisits);
+    const allIps=[...interp.ips,...interp.deadIps];
+    for(let r=0;r<rows;r++){for(let c=0;c<cols;c++){
+      const x=vx+c,y=vy+r,z=vz;
+      const ipMap=interp.heatmap.get(`${x}|${y}|${z}`);
+      if(!ipMap||!ipMap.size)continue;
+      const px=rW+c*CELL,py=rH+r*CELL;
+      if(hotpathIpColor){
+        ipMap.forEach((visits,ipId)=>{
+          const alpha=Math.min(0.45,0.04+0.41*(Math.log1p(visits)/logMax));
+          const ip=allIps.find(i=>i.id===ipId);
+          const h=ip?ip.hue:20;
+          ctx.fillStyle=`hsla(${h},70%,55%,${alpha.toFixed(3)})`;
+          ctx.fillRect(px,py,CELL,CELL);
+        });
+      }else{
+        const total=[...ipMap.values()].reduce((s,v)=>s+v,0);
+        const alpha=Math.min(0.45,0.04+0.41*(Math.log1p(total)/logMax));
+        ctx.fillStyle=`rgba(255,80,20,${alpha.toFixed(3)})`;
+        ctx.fillRect(px,py,CELL,CELL);
+      }
+    }}
+  }
+  // ── p/g flash overlay ────────────────────────────────────
+  if(showPgFlash&&appMode==='run'&&interp&&interp.pgFlash.length){
+    interp.pgFlash.forEach(f=>{
+      if(f.z!==vz)return;
+      const c=f.x-vx,r=f.y-vy;
+      if(c<0||c>=cols||r<0||r>=rows)return;
+      const px=rW+c*CELL,py=rH+r*CELL;
+      const alpha=(f.ttl/8)*0.7;
+      ctx.fillStyle=f.type==='p'?`rgba(100,200,255,${alpha})`:`rgba(255,220,50,${alpha})`;
+      ctx.fillRect(px,py,CELL,CELL);
+      ctx.strokeStyle=f.type==='p'?`rgba(100,200,255,${alpha+0.2})`:`rgba(255,220,50,${alpha+0.2})`;
+      ctx.lineWidth=1.5;ctx.strokeRect(px+1,py+1,CELL-2,CELL-2);ctx.lineWidth=1;
+    });
+  }
+// ── Flow ghost overlay ──────────────────────────────────────
+  if(showFlowGhost&&appMode==='edit'&&_hoverCell){
+    const{hx,hy}=_hoverCell;
+    const code=space.get(hx,hy,vz);
+    const rW=28,rH=16;
+
+    const TERMINATORS=new Set([62,60,94,118,124,95,109,119,91,93,63,114,64,113,106,120]);
+
+    const cellCx=(x,y)=>({px:rW+(x-vx)*CELL+CELL/2,py:rH+(y-vy)*CELL+CELL/2});
+
+    // Outbound trace: returns array of chains [ [seg,...], ... ]
+    // Special cells:
+    //   # — end chain on #, skip one cell, recurse (gap in line)
+    //   ; — end chain on ;, scan invisibly to closing ;, recurse
+    //   " — draw through everything until closing ", then recurse normally
+    function traceRay(sx,sy,ddx,ddy,maxSteps=200,depth=0){
+      if(depth>50)return[];
+      const segs=[];let cx=sx,cy=sy;
+      for(let i=0;i<maxSteps;i++){
+        const nx=cx+ddx,ny=cy+ddy;
+        const nc=space.get(nx,ny,vz);
+        const{px:x1,py:y1}=cellCx(cx,cy);
+        const{px:x2,py:y2}=cellCx(nx,ny);
+
+        if(nc===35){
+          // Draw to #, gap over skipped cell, recurse
+          segs.push({x1,y1,x2,y2});
+          const lx=nx+ddx*2,ly=ny+ddy*2;
+          const lc=space.get(lx,ly,vz);
+          if(TERMINATORS.has(lc)&&lc!==35) return segs.length?[segs]:[];
+          const rest=traceRay(lx,ly,ddx,ddy,maxSteps,depth+1);
+          return segs.length?[segs,...rest]:rest;
+        }
+
+        if(nc===59){
+          // Draw to ;, scan invisibly to closing ;, recurse
+          segs.push({x1,y1,x2,y2});
+          let tx=nx+ddx,ty=ny+ddy;
+          for(let j=0;j<maxSteps;j++){
+            if(space.get(tx,ty,vz)===59){
+              const rest=traceRay(tx+ddx,ty+ddy,ddx,ddy,maxSteps,depth+1);
+              return segs.length?[segs,...rest]:rest;
+            }
+            tx+=ddx; ty+=ddy;
+          }
+          return segs.length?[segs]:[];
+        }
+
+        if(nc===34){
+          // Draw to opening ", then draw through string contents to closing ",
+          // then recurse normally
+          segs.push({x1,y1,x2,y2});
+          let tx=nx+ddx,ty=ny+ddy;
+          for(let j=0;j<maxSteps;j++){
+            const sc=space.get(tx,ty,vz);
+            const{px:sx1,py:sy1}=cellCx(tx-ddx,ty-ddy);
+            const{px:sx2,py:sy2}=cellCx(tx,ty);
+            segs.push({x1:sx1,y1:sy1,x2:sx2,y2:sy2});
+            if(sc===34){
+              const rest=traceRay(tx+ddx,ty+ddy,ddx,ddy,maxSteps,depth+1);
+              return segs.length?[segs,...rest]:rest;
+            }
+            tx+=ddx; ty+=ddy;
+          }
+          return segs.length?[segs]:[];
+        }
+
+        segs.push({x1,y1,x2,y2});
+        cx=nx;cy=ny;
+        if(TERMINATORS.has(nc))break;
+      }
+      return segs.length?[segs]:[];
+    }
+
+    // Inbound trace: walks outward from hovered cell looking for things pointing at us.
+    // ; toggles "tunnel mode" — inside a tunnel, directors are ignored (we're behind a ;).
+    // " toggles "string mode" — inside a string, directors are also ignored.
+    // # mid-path is drawn through (provenance tracing). Single # adjacent to us terminates.
+    function traceIncoming(ddx,ddy,maxSteps=200){
+      const pointsAtUs=nc=>{
+        if(ddx=== 1&&nc===60) return'cardinal';
+        if(ddx===-1&&nc===62) return'cardinal';
+        if(ddy=== 1&&nc===94) return'cardinal';
+        if(ddy===-1&&nc===118)return'cardinal';
+        if(ddy!==0&&nc===124) return'pipe';
+        if(ddx!==0&&nc===95)  return'underscore';
+        return null;
+      };
+
+      // Single # immediately adjacent: IP skips us, no feed
+      // ## immediately adjacent: cancels, IP lands on us, proceed
+      const adj=space.get(hx+ddx,hy+ddy,vz);
+      if(adj===35){
+        if(space.get(hx+ddx*2,hy+ddy*2,vz)!==35) return null;
+      }
+
+      const segs=[];
+      let cx=hx,cy=hy;
+      let tunneled=false; // inside ; ... ; section
+      let stringed=false; // inside " ... " section
+
+      for(let i=0;i<maxSteps;i++){
+        const nx=cx+ddx,ny=cy+ddy;
+        const nc=space.get(nx,ny,vz);
+        const{px:x1,py:y1}=cellCx(cx,cy);
+        const{px:x2,py:y2}=cellCx(nx,ny);
+        segs.push({x1,y1,x2,y2});
+        cx=nx; cy=ny;
+
+        if(nc===59){ tunneled=!tunneled; continue; } // ; toggles tunnel mode
+        if(nc===34){ stringed=!stringed; continue; } // " toggles string mode
+
+        if(tunneled){ cx=nx; cy=ny; continue; }  // inside tunnel: skip drawing entirely
+        if(stringed) continue;                    // inside string: draw but skip checks
+        
+        const hit=pointsAtUs(nc);
+        if(hit) return{chains:[segs],hit};
+        if(TERMINATORS.has(nc)) break;
+      }
+      return null;
+    }
+
+    // Draws an array of chains — each as a separate continuous polyline.
+    function drawTrace(chains,dashed,alpha){
+      if(!chains.length)return;
+      ctx.save();
+      ctx.globalAlpha=alpha;
+      ctx.lineWidth=2;
+      ctx.lineCap='round';
+      if(dashed)ctx.setLineDash([4,5]);else ctx.setLineDash([]);
+      for(const segs of chains){
+        if(!segs.length)continue;
+        ctx.beginPath();
+        ctx.moveTo(segs[0].x1,segs[0].y1);
+        segs.forEach(s=>ctx.lineTo(s.x2,s.y2));
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    const GHOST_COLOR='rgba(255,200,80,1)';
+    const SOLID_COLOR='rgba(100,220,255,1)';
+    const DASH_COLOR ='rgba(255,120,120,1)';
+
+    // ── Outgoing traces ──────────────────────────────────────────
+    ctx.strokeStyle=GHOST_COLOR;
+    if(code===62) {drawTrace(traceRay(hx,hy, 1, 0),false,0.55);}      // >
+    else if(code===60) {drawTrace(traceRay(hx,hy,-1, 0),false,0.55);} // <
+    else if(code===94) {drawTrace(traceRay(hx,hy, 0,-1),false,0.55);} // ^
+    else if(code===118){drawTrace(traceRay(hx,hy, 0, 1),false,0.55);} // v
+    else if(code===124){                                                 // |
+      ctx.strokeStyle=SOLID_COLOR;drawTrace(traceRay(hx,hy, 0,-1),false,0.65);
+      ctx.strokeStyle=DASH_COLOR; drawTrace(traceRay(hx,hy, 0, 1),true, 0.65);
+    }
+    else if(code===95){                                                  // _
+      ctx.strokeStyle=SOLID_COLOR;drawTrace(traceRay(hx,hy,-1, 0),false,0.65);
+      ctx.strokeStyle=DASH_COLOR; drawTrace(traceRay(hx,hy, 1, 0),true, 0.65);
+    }
+    else if(code===119){                                                 // w
+      ctx.strokeStyle=GHOST_COLOR;
+      drawTrace(traceRay(hx,hy, 1, 0),false,0.4);
+      drawTrace(traceRay(hx,hy,-1, 0),false,0.4);
+      drawTrace(traceRay(hx,hy, 0,-1),false,0.4);
+      drawTrace(traceRay(hx,hy, 0, 1),false,0.4);
+    }
+
+    // ── Incoming traces ──────────────────────────────────────────
+    const incomingDirs=[
+      {ddx: 1,ddy: 0},
+      {ddx:-1,ddy: 0},
+      {ddx: 0,ddy: 1},
+      {ddx: 0,ddy:-1},
+    ];
+    for(const{ddx,ddy}of incomingDirs){
+      const result=traceIncoming(ddx,ddy);
+      if(!result)continue;
+      const{chains,hit}=result;
+      if(hit==='cardinal'){
+        ctx.strokeStyle=GHOST_COLOR;
+        drawTrace(chains,true,0.45);
+      }
+      else if(hit==='pipe'){
+        ctx.strokeStyle=(ddy===1)?SOLID_COLOR:DASH_COLOR;
+        drawTrace(chains,true,0.55);
+      }
+      else if(hit==='underscore'){
+        ctx.strokeStyle=(ddx===1)?SOLID_COLOR:DASH_COLOR;
+        drawTrace(chains,true,0.55);
+      }
+    }
+  }
+}
+
+
+/* canvas input */
+let dragAnchor=null;
+canvas.addEventListener('mousedown',e=>{
+  if(e.button!==0)return;const{cx,cy}=canvasCell(e);if(cx==null)return;
+  if(e.ctrlKey||e.metaKey||e.shiftKey){const k=`${cx},${cy},${vz}`;if(selSet.has(k))selSet.delete(k);else selSet.add(k);refresh();}
+  else if(appMode==='edit'){
+    _flushBurst();cursorX=cx;cursorY=cy;cursorZ=vz;dragAnchor={x:cx,y:cy};canvas.focus();
+    // Only scroll to follow cursor if click is in the safe interior (not in the edge-pan border)
+    const inBorder=cx<vx+EDGE_PAD||cx>vx+cols-1-EDGE_PAD||cy<vy+EDGE_PAD||cy>vy+rows-1-EDGE_PAD;
+    if(!inBorder)followCursor();
+    refresh();
+  }
+});
+canvas.addEventListener('mousemove',e=>{
+  if(!dragAnchor||!(e.buttons&1))return;const{cx,cy}=canvasCell(e);if(cx==null)return;
+  const x0=Math.min(dragAnchor.x,cx),x1=Math.max(dragAnchor.x,cx);
+  const y0=Math.min(dragAnchor.y,cy),y1=Math.max(dragAnchor.y,cy);
+  // Remove only cells from THIS z-level that were in the previous drag, then re-add current rect
+  for(const k of [...selSet])if(k.endsWith(`,${vz}`))selSet.delete(k);
+  for(let cy2=y0;cy2<=y1;cy2++)for(let cx2=x0;cx2<=x1;cx2++)selSet.add(`${cx2},${cy2},${vz}`);
+  refresh();
+});
+canvas.addEventListener('mouseup',()=>dragAnchor=null);
+// Double-click: centre viewport on that cell
+canvas.addEventListener('dblclick',e=>{
+  const{cx,cy}=canvasCell(e);if(cx==null)return;
+  vx=Math.max(negSpace?-1e9:0,cx-Math.floor(cols/2));
+  vy=Math.max(negSpace?-1e9:0,cy-Math.floor(rows/2));
+  refresh();
+});
+// Tooltip for non-printing characters + flow ghost hover tracking
+const _tt=document.getElementById('celltooltip');
+canvas.addEventListener('mousemove',e=>{
+  const{cx,cy}=canvasCell(e);
+  if(cx==null){_tt.style.display='none';if(_hoverCell){_hoverCell=null;if(showFlowGhost)drawGrid();}return;}
+  // Update hover cell for flow ghost
+  if(showFlowGhost&&appMode==='edit'){
+    const prev=_hoverCell;
+    _hoverCell={hx:cx,hy:cy};
+    if(!prev||prev.hx!==cx||prev.hy!==cy)drawGrid();
+  }
+  const S=appMode==='run'&&interp?interp.space:editSpace;
+  const c=S.get(cx,cy,vz);
+  if(c!==32&&(c<32||c===127||c>127)){
+    const name=c<32?` ${CTRL_NAMES[c]}`:c===127?' DEL':c>127?` (ext)`:'';
+    _tt.textContent=`(${cx},${cy}) #${c}${name}`;
+    _tt.style.display='block';
+    _tt.style.left=(e.clientX+14)+'px';
+    _tt.style.top=(e.clientY-8)+'px';
+  }else{_tt.style.display='none';}
+});
+canvas.addEventListener('mouseleave',()=>{_tt.style.display='none';if(_hoverCell){_hoverCell=null;if(showFlowGhost)drawGrid();}});
+canvas.addEventListener('keydown',e=>{
+  if(appMode!=='edit'||cursorX===null)return;
+  // Ctrl/Cmd shortcuts — handle before preventDefault
+  if(e.ctrlKey||e.metaKey){
+    if(e.key==='z'&&!e.shiftKey){doUndo();e.preventDefault();return;}
+    if(e.key==='y'||e.key==='Z'){doRedo();e.preventDefault();return;}
+    if(e.key==='c'){copySelection();e.preventDefault();return;}
+    if(e.key==='x'){copySelection();deleteSelection();e.preventDefault();return;}
+    if(e.key==='v'){pasteLastBlueprint();e.preventDefault();return;}
+    if(e.key==='f'||e.key==='F'){openFindBar();e.preventDefault();return;}
+    if((e.key==='b'||e.key==='B')&&!e.shiftKey){if(cursorX!==null)toggleBreakpoint(cursorX,cursorY,cursorZ);e.preventDefault();return;}
+    if((e.key==='b'||e.key==='B')&&e.shiftKey){if(cursorX!==null){const bp=breakpoints.find(b=>b.x===cursorX&&b.y===cursorY&&b.z===cursorZ);if(bp)openBpConfig(bp);}e.preventDefault();return;}
+  }
+  e.preventDefault();
+  const x=cursorX,y=cursorY,z=cursorZ;
+  switch(e.key){
+    case 'Escape':_flushBurst();cursorX=null;break;
+    case 'ArrowRight':cursorX++;break;case 'ArrowLeft':cursorX--;break;
+    case 'ArrowDown':cursorY++;break;case 'ArrowUp':cursorY--;break;
+    case 'PageUp':vz++;cursorZ=vz;break;
+    case 'PageDown':vz=negSpace?vz-1:Math.max(0,vz-1);cursorZ=vz;break;
+    case 'Delete':if(selSet.size){deleteSelection();break;}if(negSpace||(x>=0&&y>=0&&z>=0))undoableSet(x,y,z,32,false);cursorX+=wDir.dx;cursorY+=wDir.dy;cursorZ+=wDir.dz;break;
+    case 'Backspace':if(negSpace||(x>=0&&y>=0&&z>=0))undoableSet(x,y,z,32,false);cursorX-=wDir.dx;cursorY-=wDir.dy;cursorZ-=wDir.dz;break;
+    default:
+      if(e.key.length===1){
+        if(negSpace||(x>=0&&y>=0&&z>=0)){
+          const code=e.key.charCodeAt(0);
+          const wasAlready=editSpace.get(x,y,z)===code;
+          undoableSet(x,y,z,code,true);
+          if(autoDir){
+            if(code===34&&!wasAlready){autoDirStringPaused=!autoDirStringPaused;renderWriteDirs();}
+            else if(code===39&&!autoDirStringPaused){autoDirSkipNext=true;renderWriteDirs();}
+            else if(!autoDirStringPaused){
+              if(autoDirSkipNext){autoDirSkipNext=false;renderWriteDirs();}
+              else if(AUTO_DIR_MAP[code]){wDir=WRITE_DIRS.find(d=>d.dx===AUTO_DIR_MAP[code].dx&&d.dy===AUTO_DIR_MAP[code].dy&&d.dz===AUTO_DIR_MAP[code].dz)||wDir;renderWriteDirs();}
+            }
+          }
+        }
+        cursorX+=wDir.dx;cursorY+=wDir.dy;cursorZ+=wDir.dz;
+      }
+  }
+  let hw=false;
+  if(!negSpace){
+    if(cursorX<0){cursorX=0;hw=true;}
+    if(cursorY<0){cursorY=0;hw=true;}
+    if(cursorZ<0){cursorZ=0;hw=true;}
+  }
+  if(hw)triggerShake();
+  followCursor();refresh();
+});
+function canvasCell(e){const r=canvas.getBoundingClientRect();const mx=(e.clientX-r.left)/uiScale-28,my=(e.clientY-r.top)/uiScale-16;if(mx<0||my<0)return{cx:null,cy:null};return{cx:vx+Math.floor(mx/cellSize),cy:vy+Math.floor(my/cellSize)};}
+function pasteCharAtCursor(code){
+  if(appMode!=='edit')return;
+  const x=cursorX!==null?cursorX:vx,y=cursorY!==null?cursorY:vy,z=cursorZ!==null?cursorZ:vz;
+  if(negSpace||(x>=0&&y>=0&&z>=0))undoableSet(x,y,z,code,false);
+  if(cursorX!==null){
+    cursorX+=wDir.dx;cursorY+=wDir.dy;cursorZ+=wDir.dz;
+    if(!negSpace){if(cursorX<0)cursorX=0;if(cursorY<0)cursorY=0;if(cursorZ<0)cursorZ=0;}
+    followCursor();
+  }
+  refresh();
+}
+
+
+// ── UI: render functions · panels · find · trace · autosave ──
+// Requires: app-state.js, grid.js, themes.js
+
+/* ═══════════════════════════════════════════════════════════
+   INTERPRETER CONTROL
+   ═══════════════════════════════════════════════════════════ */
+function ensureInterp(){
+  if(interp&&!interp.halted)return interp;
+  if(!runReset&&interp){interp.ips=[new IP()];interp.deadIps=[];interp.tick=0;interp.halted=false;interp.output='';interp.exec=new InstructionExecutor(interp);}
+  else{interp=new Interpreter();interp.dims=fungeDims;interp.allowNeg=negSpace;interp.traceGlobal=traceGlobal;interp.breakpoints=breakpoints.filter(bp=>bp.enabled).map(bp=>({...bp}));interp.onBreak=(ip,bp)=>{stopInterval();execMode='idle';refresh();};interp.space=editSpace.clone();interp.init();interp.inputBuf=document.getElementById('inline').value;}
+  interp.onOut=null;
+  _lastOutputLen=0;
+  interp.onHalt=()=>{stopInterval();execMode='idle';refresh();};
+  appMode='run';document.getElementById('outpre').textContent='';_lastOutputLen=0;return interp;
+}
+function stopInterval(){if(itvId){clearInterval(itvId);cancelAnimationFrame(itvId);itvId=null;}}
+function doStep(){ensureInterp();if(interp.paused)interp.paused=false;interp.step();refresh();}
+function doWalk(){
+  if(execMode==='walking'){stopInterval();execMode='idle';refresh();return;}
+  clearTimeout(_autosaveTimer);_autosaveTimer=null;
+  stopInterval();ensureInterp();if(interp.paused)interp.paused=false;execMode='walking';
+  if(speed<=60){
+    itvId=setInterval(()=>{if(!interp||interp.halted){stopInterval();execMode='idle';refresh();return;}if(interp.paused){stopInterval();execMode='idle';refresh();return;}interp.step();refresh();},1000/speed);
+  }else{
+    let acc=0,last=performance.now();
+    const tick=()=>{
+      if(execMode!=='walking')return;
+      if(!interp||interp.halted||interp.paused){stopInterval();execMode='idle';refresh();return;}
+      const now=performance.now(),dt=Math.min(now-last,100);last=now;
+      acc+=dt*speed/1000;const steps=Math.floor(acc);acc-=steps;
+      for(let i=0;i<steps;i++){interp.step();if(interp.halted||interp.paused)break;}
+      if(interp.paused){stopInterval();execMode='idle';refresh();return;}
+      refresh();itvId=requestAnimationFrame(tick);
+    };
+    itvId=requestAnimationFrame(tick);
+  }
+}
+function doRun(){
+  if(execMode==='running'){stopInterval();execMode='idle';refresh();return;}
+  clearTimeout(_autosaveTimer);_autosaveTimer=null;
+  stopInterval();ensureInterp();if(interp.paused)interp.paused=false;execMode='running';
+  itvId=setInterval(()=>{
+    if(!interp||interp.halted){stopInterval();execMode='idle';refresh();return;}
+    const deadline=performance.now()+13;
+    do{interp.step();}while(!interp.halted&&!interp.paused&&performance.now()<deadline);
+    if(interp.paused){stopInterval();execMode='idle';}
+    refresh();
+  },16);
+}
+function doReset(){stopInterval();interp=null;execMode='idle';appMode='edit';tabs[activeTabIdx].interp=null;tabs[activeTabIdx].execMode='idle';tabs[activeTabIdx].appMode='edit';refresh();}
+
+function loadFileText(text){
+  try{if(text.trimStart().startsWith('{')){const obj=JSON.parse(text);if(obj.format==='trefunge98'&&Array.isArray(obj.cells)){undoableClear();obj.cells.forEach(({x,y,z,v})=>editSpace.set(x,y,z,v));cursorX=null;selSet=new Set();refresh();return;}}}catch(e){}
+  undoableLoad(text,fungeDims);cursorX=null;selSet=new Set();refresh();
+}
+
+/* ═══════════════════════════════════════════════════════════
+   REFRESH / RENDER
+   ═══════════════════════════════════════════════════════════ */
+function refresh(){drawGrid();renderStack();renderBPs();renderNav();renderTopbar();renderInputPanel();renderOutput();if(_traceViewerIpId!==null&&document.getElementById('traceViewer').classList.contains('open'))renderTraceViewer();if(appMode==='edit')triggerAutosave();}
+let _lastOutputLen=0;
+function renderOutput(){
+  if(!interp)return;
+  const out=interp.output;
+  if(out.length===_lastOutputLen)return;
+  _lastOutputLen=out.length;
+  const p=document.getElementById('outpre');
+  p.textContent=out;
+  p.parentElement.scrollTop=99999;
+}
+function renderTopbar(){
+  const badge=document.getElementById('modebadge');
+  const t=THEMES[currentThemeKey];
+  badge.textContent=appMode.toUpperCase();
+  if(appMode==='edit'){badge.style.background='color-mix(in srgb,'+t.vars['--out-color']+' 15%,transparent)';badge.style.color=t.vars['--out-color'];badge.style.border='1px solid color-mix(in srgb,'+t.vars['--out-color']+' 40%,transparent)';}
+  else{badge.style.background='color-mix(in srgb,'+t.vars['--danger-text']+' 15%,transparent)';badge.style.color=t.vars['--danger-text'];badge.style.border='1px solid color-mix(in srgb,'+t.vars['--danger-text']+' 40%,transparent)';}
+  document.getElementById('btnWalk').textContent=execMode==='walking'?'⏸ Pause':'▶ Walk';document.getElementById('btnWalk').className=execMode==='walking'?'active':'';
+  document.getElementById('btnRun').textContent=execMode==='running'?'⏸ Pause':'⏩ Run';document.getElementById('btnRun').className=execMode==='running'?'active':'';
+  const st=document.getElementById('statustext');const ips=appMode==='run'&&interp?interp.ips:[];
+  st.textContent=`tick:${interp?interp.tick:0} | ips:${ips.length}`;if(interp&&interp.halted)st.innerHTML+=` <span style="color:var(--out-color)">HALTED</span>`;
+  document.getElementById('edittools').style.display=appMode==='edit'?'flex':'none';
+}
+function renderNav(){
+  document.getElementById('vzlabel').textContent=vz;document.getElementById('xylabel').textContent=`${vx},${vy}`;
+  const hasSel=selSet.size>0;document.getElementById('sellabel').textContent=hasSel?`${selSet.size} sel`:'';
+  document.getElementById('btnCopyBP').disabled=!hasSel;document.getElementById('btnDelSel').disabled=!hasSel||appMode!=='edit';
+}
+function renderStack(){
+  const ips=appMode==='run'&&interp?interp.ips:[];const dead=appMode==='run'&&interp?interp.deadIps.slice(-5):[];
+  const cont=document.getElementById('stackcontent');
+  if(!ips.length&&!dead.length){cont.innerHTML='<div style="color:var(--text-muted);font-size:0.78em">No IPs</div>';return;}
+  let h='';
+  const render=(ip,isDead)=>{
+    const col=isDead?'var(--text-muted)':ip.color;
+    h+=`<div class="ipblock" style="border-left-color:${col};opacity:${isDead?0.5:1}">`;
+    // Clickable title — homes viewport on this IP
+    const gotoFn=isDead?'':`onclick="gotoIP(${ip.x},${ip.y},${ip.z})"`;
+    h+=`<div class="iptitle"><button class="iptitle-btn" ${gotoFn} style="color:${col}" title="${isDead?'Dead IP':'Click to home viewport on this IP'}">IP #${ip.id}${isDead?' [DEAD]':''}</button><span style="color:var(--text-dim)">pos </span>${ip.x},${ip.y},${ip.z}<br><span style="color:var(--text-dim)">vel </span>${ip.dx},${ip.dy},${ip.dz}${ip.stringMode?'<span style="color:var(--ref-char)"> STR</span>':''}</div>`;
+    h+=`<div style="display:flex;gap:3px;margin:2px 0">`;
+    h+=`<button class="small" style="font-size:0.7em;padding:1px 4px" onclick="openTraceViewer(${ip.id})" title="View trace log for this IP">📜 Log(${ip.traceLog.length})</button>`;
+    if(!isDead)h+=`<button class="small" style="font-size:0.7em;padding:1px 4px;${ip.tracing?'background:color-mix(in srgb,var(--active-bg) 60%,transparent)':''}" onclick="toggleIpTrace(${ip.id})" title="Toggle trace for this IP">${ip.tracing?'●':'○'} Trace</button>`;
+    h+=`</div>`;
+    h+=`<div class="stacklabel">TOSS [${ip.toss.len}]</div>`;
+    [...ip.toss.d].reverse().slice(0,14).forEach((v,i)=>{const ch=v>=32&&v<127?`<span class="stackch">'${escHtml(String.fromCharCode(v))}'</span>`:'';h+=`<div class="stackrow"><span class="stackidx">${ip.toss.len-1-i}</span>${v}${ch}</div>`;});
+    if(ip.toss.len>14)h+=`<div style="font-size:0.69em;color:var(--text-muted);padding-left:4px">…+${ip.toss.len-14}</div>`;
+    if(ip.soss.length){h+=`<div class="stacklabel" style="margin-top:4px">SOSS (${ip.soss.length})</div>`;ip.soss.slice().reverse().forEach((s,i)=>{h+=`<div style="font-size:0.69em;color:var(--text-muted);padding-left:4px">[${i}] len:${s.len}</div>`;});}
+    h+='</div>';
+  };
+  ips.forEach(ip=>render(ip,false));dead.forEach(ip=>render(ip,true));cont.innerHTML=h;
+}
+function rotateBP(i, cw){
+  const cells=blueprints[i].cells;
+  // 90° CW: (dx,dy)→(dy,-dx)   CCW: (dx,dy)→(-dy,dx)
+  cells.forEach(c=>{const ox=c.dx,oy=c.dy;c.dx=cw?oy:-oy;c.dy=cw?-ox:ox;});
+  normalizeBP(i);renderBPs();
+}
+function flipBP(i, axis){
+  const cells=blueprints[i].cells;
+  if(axis==='x')cells.forEach(c=>c.dx=-c.dx);
+  else cells.forEach(c=>c.dy=-c.dy);
+  normalizeBP(i);renderBPs();
+}
+function normalizeBP(i){
+  const cells=blueprints[i].cells;if(!cells.length)return;
+  const minX=Math.min(...cells.map(c=>c.dx)),minY=Math.min(...cells.map(c=>c.dy)),minZ=Math.min(...cells.map(c=>c.dz));
+  cells.forEach(c=>{c.dx-=minX;c.dy-=minY;c.dz-=minZ;});
+}
+function renderBPs(){
+  if(!panels.bp.open)return;
+  const pLabel=cursorX!==null?`${cursorX},${cursorY},${cursorZ}`:`${vx},${vy},${vz}`;
+  const cont=document.getElementById('bpcontent');const W=panels.bp.width;
+  if(!blueprints.length){cont.innerHTML='<div style="color:var(--text-muted);font-size:0.78em;line-height:1.5em">Drag-select cells then 📋 Copy to save blueprints.</div>';return;}
+  cont.innerHTML='';
+  blueprints.forEach((bp,i)=>{
+    if(!bp.description)bp.description='';
+    const div=document.createElement('div');div.className='bpcard';
+    const row=document.createElement('div');row.className='bprow';
+    const name=document.createElement('span');name.className='bpname';name.textContent=bp.name;
+    const renBtn=document.createElement('button');renBtn.className='small';renBtn.textContent='✎';renBtn.onclick=()=>{const n=prompt('Rename:',bp.name);if(n){blueprints[i].name=n;renderBPs();}};
+    const delBtn=document.createElement('button');delBtn.className='small danger';delBtn.textContent='✕';delBtn.onclick=()=>{blueprints.splice(i,1);hideBPPopup();renderBPs();};
+    row.append(name,renBtn,delBtn);
+    // Transform controls row
+    const xrow=document.createElement('div');xrow.style.cssText='display:flex;gap:2px;margin-bottom:3px;flex-wrap:wrap;';
+    const mkXBtn=(label,title,fn)=>{const b=document.createElement('button');b.className='small';b.textContent=label;b.title=title;b.style.cssText='padding:1px 5px;font-size:0.8em;';b.onclick=fn;return b;};
+    xrow.append(
+      mkXBtn('↺','Rotate 90° CCW',()=>rotateBP(i,false)),
+      mkXBtn('↻','Rotate 90° CW', ()=>rotateBP(i,true)),
+      mkXBtn('↔','Flip horizontal (mirror X)',()=>flipBP(i,'x')),
+      mkXBtn('↕','Flip vertical (mirror Y)',  ()=>flipBP(i,'y')),
+    );
+    const cnt=document.createElement('div');cnt.className='bpcount';cnt.textContent=`${bp.cells.length} cells`;
+    // Group cells by dz level, render a mini-canvas per level
+    const zLevels=new Map();
+    bp.cells.forEach(c=>{if(!zLevels.has(c.dz))zLevels.set(c.dz,[]);zLevels.get(c.dz).push(c);});
+    const mxDx=Math.max(0,...bp.cells.map(c=>c.dx)),mxDy=Math.max(0,...bp.cells.map(c=>c.dy));
+    const CW=Math.max(2,Math.min(12,Math.floor((W-20)/(mxDx+1)))),CH=Math.max(2,Math.min(12,Math.floor(80/(mxDy+1))));
+    const previewH=Math.min(80,(mxDy+1)*CH);
+    const previewWrap=document.createElement('div');previewWrap.style.cssText='display:flex;flex-direction:column;gap:2px;margin-bottom:3px;cursor:default;';
+    const isMultiZ=zLevels.size>1;
+    [...zLevels.keys()].sort((a,b)=>a-b).forEach(dz=>{
+      const levelCells=zLevels.get(dz);
+      if(isMultiZ){
+        const zlabel=document.createElement('div');zlabel.style.cssText='font-size:0.68em;color:var(--text-muted);';zlabel.textContent=`z+${dz}`;
+        previewWrap.appendChild(zlabel);
+      }
+      const prevc=document.createElement('canvas');prevc.className='bpcanvas';
+      prevc.width=(mxDx+1)*CW;prevc.height=previewH;
+      const pc=prevc.getContext('2d');pc.fillStyle=TC.cellEmpty;pc.fillRect(0,0,prevc.width,prevc.height);
+      levelCells.forEach(c=>{pc.fillStyle=TC.cellFilled;pc.fillRect(c.dx*CW,c.dy*CH,CW,CH);if(CW>=7&&c.code>=32&&c.code<127){pc.fillStyle=TC.cellText;pc.font=`${Math.min(CW-2,9)}px monospace`;pc.textAlign='center';pc.fillText(String.fromCharCode(c.code),c.dx*CW+CW/2,c.dy*CH+CH/2+3);}});
+      previewWrap.appendChild(prevc);
+    });
+    // Hover popup
+    let popupTimer=null;
+    previewWrap.addEventListener('mouseenter',e=>{popupTimer=setTimeout(()=>showBPPopup(bp,i,e),300);});
+    previewWrap.addEventListener('mouseleave',()=>{clearTimeout(popupTimer);});
+    const pasteBtn=document.createElement('button');pasteBtn.className='bppaste';pasteBtn.textContent=`⬇ Paste @ ${pLabel}`;
+    pasteBtn.onclick=()=>{if(appMode!=='edit')return;const ox=cursorX!==null?cursorX:vx,oy=cursorY!==null?cursorY:vy,oz=cursorZ!==null?cursorZ:vz;_flushBurst();bp.cells.forEach(c=>{const tx=ox+c.dx,ty=oy+c.dy,tz=oz+c.dz;if(negSpace||(tx>=0&&ty>=0&&tz>=0))editSpace.set(tx,ty,tz,c.code);});_commitPending();refresh();};
+    div.append(row,xrow,cnt,previewWrap,pasteBtn);cont.appendChild(div);
+  });
+}
+
+let _bpPopupIdx=null;
+function showBPPopup(bp,i,e){
+  const popup=document.getElementById('bpPopup');
+  _bpPopupIdx=i;
+  document.getElementById('bpPopupTitle').textContent=bp.name;
+  const desc=document.getElementById('bpPopupDesc');
+  desc.value=bp.description||'';
+  desc.oninput=()=>{blueprints[i].description=desc.value;};
+  // Render full-size canvases at 10px cells (~50% of default 20)
+  const CELL=10;
+  const canvWrap=document.getElementById('bpPopupCanvases');canvWrap.innerHTML='';
+  const zLevels=new Map();
+  bp.cells.forEach(c=>{if(!zLevels.has(c.dz))zLevels.set(c.dz,[]);zLevels.get(c.dz).push(c);});
+  const mxDx=Math.max(0,...bp.cells.map(c=>c.dx)),mxDy=Math.max(0,...bp.cells.map(c=>c.dy));
+  const isMultiZ=zLevels.size>1;
+  [...zLevels.keys()].sort((a,b)=>a-b).forEach(dz=>{
+    if(isMultiZ){const lbl=document.createElement('div');lbl.style.cssText='font-size:0.72em;color:var(--text-muted);';lbl.textContent=`z+${dz}`;canvWrap.appendChild(lbl);}
+    const cv=document.createElement('canvas');
+    cv.width=(mxDx+1)*CELL;cv.height=(mxDy+1)*CELL;
+    cv.style.cssText='display:block;border:1px solid var(--border);max-width:100%;';
+    const pc=cv.getContext('2d');pc.fillStyle=TC.cellEmpty;pc.fillRect(0,0,cv.width,cv.height);
+    zLevels.get(dz).forEach(c=>{
+      pc.fillStyle=TC.cellFilled;pc.fillRect(c.dx*CELL,c.dy*CELL,CELL,CELL);
+      if(c.code>=32&&c.code<127){pc.fillStyle=TC.cellText;pc.font='8px monospace';pc.textAlign='center';pc.fillText(String.fromCharCode(c.code),c.dx*CELL+CELL/2,c.dy*CELL+CELL/2+3);}
+    });
+    canvWrap.appendChild(cv);
+  });
+  // Position to the left of the panel
+  const panelEl=document.getElementById('panel-bp');
+  const pr=panelEl.getBoundingClientRect();
+  popup.style.right=(window.innerWidth-pr.left+8)+'px';
+  popup.style.top=Math.min(e.clientY-20,window.innerHeight-100)+'px';
+  popup.style.left='';
+  popup.classList.add('open');
+}
+function hideBPPopup(){
+  document.getElementById('bpPopup').classList.remove('open');
+  _bpPopupIdx=null;
+}
+function renderInputPanel(){}
+function renderWriteDirs(){
+  const cont=document.getElementById('writedirs');cont.innerHTML='';
+  WRITE_DIRS.forEach(d=>{const b=document.createElement('button');b.className='small';b.textContent=d.label;if(d.dx===wDir.dx&&d.dy===wDir.dy&&d.dz===wDir.dz)b.classList.add('active');b.style.padding='2px 5px';b.style.fontSize='0.85em';b.onclick=()=>{wDir=d;renderWriteDirs();canvas.focus();};cont.appendChild(b);});
+  const ab=document.getElementById('btnAuto');
+  if(!autoDir){ab.className='small';ab.style.cssText='';ab.title='Auto write direction: off';}
+  else if(autoDirStringPaused){ab.className='small';ab.style.cssText='background:color-mix(in srgb,var(--ref-char) 15%,var(--btn-bg));color:color-mix(in srgb,var(--ref-char) 60%,transparent);border:1px dashed color-mix(in srgb,var(--ref-char) 50%,transparent);';ab.title='AUTO paused — inside " string. Type " to resume.';}
+  else if(autoDirSkipNext){ab.className='small';ab.style.cssText='background:color-mix(in srgb,var(--in-color) 10%,var(--btn-bg));color:color-mix(in srgb,var(--in-color) 60%,transparent);border:1px dashed color-mix(in srgb,var(--in-color) 50%,transparent);';ab.title='AUTO: skipping one char (after \').';}
+  else{ab.className='small active';ab.style.cssText='';ab.title='Auto write direction: on';}
+}
+
+function escHtml(s){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+function downloadText(text,fn){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'text/plain'}));a.download=fn;a.click();URL.revokeObjectURL(a.href);}
+
+/* ═══════════════════════════════════════════════════════════
+   ASCII CHART
+   ═══════════════════════════════════════════════════════════ */
+const CTRL_NAMES=['NUL','SOH','STX','ETX','EOT','ENQ','ACK','BEL','BS','HT','LF','VT','FF','CR','SO','SI','DLE','DC1','DC2','DC3','DC4','NAK','SYN','ETB','CAN','EM','SUB','ESC','FS','GS','RS','US'];
+function buildAsciiPanel(){
+  const cont=document.getElementById('asciicontent');
+  let h='<div style="font-size:0.78em;color:var(--text-dim);letter-spacing:1px;text-transform:uppercase;margin-bottom:5px">Control 0–31, 127 — click ⬇ to paste</div><div class="ctrl-grid">';
+  for(let i=1;i<=31;i++)h+=`<div class="ctrl-cell"><div class="ctrl-info"><div class="ctrl-dec">${i} / 0x${i.toString(16).padStart(2,'0')}</div><div class="ctrl-name">${CTRL_NAMES[i]}</div></div><button class="small" onclick="pasteCharAtCursor(${i})">⬇</button></div>`;
+  h+=`<div class="ctrl-cell"><div class="ctrl-info"><div class="ctrl-dec">127 / 0x7F</div><div class="ctrl-name">DEL</div></div><button class="small" onclick="pasteCharAtCursor(127)">⬇</button></div></div>`;
+  h+='<div style="font-size:0.78em;color:var(--text-dim);letter-spacing:1px;text-transform:uppercase;margin:8px 0 5px">Printable 32–126 — click to paste</div><div class="ascii-grid">';
+  for(let i=32;i<=126;i++){const ch=i===32?'SP':escHtml(String.fromCharCode(i));h+=`<div class="ascii-cell printable" onclick="pasteCharAtCursor(${i})" title="${i}"><span class="acode">${i}</span><span class="achar">${ch}</span></div>`;}
+  h+='</div>';
+  cont.innerHTML=h;
+}
+
+/* ═══════════════════════════════════════════════════════════
+   QUICK REFERENCE
+   ═══════════════════════════════════════════════════════════ */
+const REF=[
+  {title:'Movement',rows:[['>','Go right (east)'],['<','Go left (west)'],['v','Go down (south)'],['^','Go up (north)'],['h','Go high (+z)'],['l','Go low (−z)'],['?','Random direction (6-way)'],['r','Reflect (reverse delta)'],['z','No-op'],['x','(z,y,x) → set delta to vector']]},
+  {title:'Conditionals',rows:[['_','(v) → right if 0, left otherwise'],['|','(v) → down if 0, up otherwise'],['m','(v) → high if 0, low otherwise'],['w','(b,a) → turn left/right/straight based on a vs b']]},
+  {title:'Turns',rows:[['[','Turn 90° left (CCW)'],[']','Turn 90° right (CW)']]},
+  {title:'Arithmetic',rows:[['+','(b,a) → a+b'],['-','(b,a) → a−b'],['*','(b,a) → a×b'],['/','(b,a) → a÷b (trunc)'],['%','(b,a) → a mod b'],['`','(b,a) → 1 if a>b, else 0'],['!','(v) → logical NOT']]},
+  {title:'Stack',rows:[['0–9','Push digit'],['a–f','Push 10–15'],['$','Pop and discard'],[':','Duplicate top'],['\\\\','Swap top two'],['n','Clear stack']]},
+  {title:'I/O',rows:[['.','(v) → output as integer'],[',','(v) → output as ASCII char'],['~','→ read one char (reflect if empty)'],['&','→ read integer (reflect if empty)']]},
+  {title:'String Mode',rows:[['"','Toggle string mode — push char codes until next "'],[`'`,'Fetch — push code of next cell, skip it'],['s','Store — write to next cell, skip it']]},
+  {title:'Flow',rows:[['#','Trampoline — skip next cell'],[';','Jump — skip until next ;'],['j','(n) → jump n cells'],['k','(n) → execute next instruction n times']]},
+  {title:'Storage',rows:[['g','(z,y,x) → get cell value'],['p','(z,y,x,v) → put value in cell'],['{','(n) → open stack frame'],['}',' (n) → close stack frame'],['u','(n) → transfer between TOSS/SOSS']]},
+  {title:'Concurrency & System',rows:[['t','Fork IP (reversed delta)'],['@','Kill this IP'],['q','(rc) → quit program'],['y','(n) → push system info'],['(','(n,…) → load fingerprint'],[')',  '(n,…) → unload fingerprint']]},
+];
+function buildRefPanel(){
+  const cont=document.getElementById('refcontent');let h='';
+  for(const sec of REF){h+=`<div class="ref-section"><div class="ref-title">${sec.title}</div>`;for(const[ch,desc]of sec.rows)h+=`<div class="ref-row"><span class="ref-char">${escHtml(ch)}</span><span class="ref-desc">${escHtml(desc)}</span></div>`;h+='</div>';}
+  cont.innerHTML=h;
+}
+
+/* ═══════════════════════════════════════════════════════════
+   THEME GRID IN OPTIONS
+   ═══════════════════════════════════════════════════════════ */
+function buildThemeGrid(){
+  const grid=document.getElementById('themeGrid');
+  grid.innerHTML='';
+  for(const[key,t]of Object.entries(THEMES)){
+    const btn=document.createElement('div');btn.className='theme-btn';btn.dataset.themeKey=key;
+    if(key===currentThemeKey)btn.classList.add('active');
+    btn.textContent=t.name;
+    // give each button a preview feel using the theme's own colors
+    btn.style.background=t.vars['--btn-bg'];
+    btn.style.color=t.vars['--text'];
+    btn.style.border=`1px solid ${t.vars['--border']}`;
+    btn.onclick=()=>applyTheme(key);
+    grid.appendChild(btn);
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════
+   BLUEPRINT IMPORT / EXPORT
+   ═══════════════════════════════════════════════════════════ */
+document.getElementById('btnBPExport').onclick=()=>{if(!blueprints.length){alert('No blueprints to export.');return;}const fn=prompt('Save blueprints as:','blueprints.json');if(fn)downloadText(JSON.stringify({format:'trefunge98-blueprints',blueprints},null,2),fn);};
+document.getElementById('btnBPPaste').onclick=()=>{
+  const modal=document.getElementById('bpPasteModal');
+  document.getElementById('bpPasteNameIn').value=`Blueprint ${blueprints.length+1}`;
+  document.getElementById('bpPasteTA').value='';
+  modal.classList.add('open');
+  setTimeout(()=>document.getElementById('bpPasteTA').focus(),50);
+};
+document.getElementById('btnBPPasteCancel').onclick=()=>document.getElementById('bpPasteModal').classList.remove('open');
+document.getElementById('bpPasteModal').addEventListener('mousedown',e=>{if(e.target===document.getElementById('bpPasteModal'))document.getElementById('bpPasteModal').classList.remove('open');});
+document.getElementById('btnBPPasteOK').onclick=()=>{
+  const text=document.getElementById('bpPasteTA').value;
+  const name=document.getElementById('bpPasteNameIn').value.trim()||`Blueprint ${blueprints.length+1}`;
+  const cells=[];
+  text.split('\n').forEach((line,row)=>{
+    // strip \r if present
+    const l=line.endsWith('\r')?line.slice(0,-1):line;
+    for(let col=0;col<l.length;col++){
+      const code=l.charCodeAt(col);
+      if(code!==32)cells.push({dx:col,dy:row,dz:0,code});
+    }
+  });
+  if(!cells.length){alert('No non-space cells found.');return;}
+  blueprints.push({name,cells});
+  if(!panels.bp.open){panels.bp.open=true;applyPanelStates();resizeCanvas();}
+  refresh();
+  document.getElementById('bpPasteModal').classList.remove('open');
+};
+document.getElementById('btnBPImport').onclick=()=>document.getElementById('bpFileInput').click();
+document.getElementById('bpFileInput').onchange=e=>{
+  const file=e.target.files[0];if(!file)return;
+  const reader=new FileReader();reader.onload=ev=>{try{const obj=JSON.parse(ev.target.result);if(obj.format==='trefunge98-blueprints'&&Array.isArray(obj.blueprints)){blueprints.push(...obj.blueprints);if(!panels.bp.open){panels.bp.open=true;applyPanelStates();resizeCanvas();}refresh();}else alert('Not a valid blueprint file.');}catch(err){alert('Could not parse: '+err.message);}};
+  reader.readAsText(file);e.target.value='';
+};
+
+/* ═══════════════════════════════════════════════════════════
+   BUTTON WIRING
+   ═══════════════════════════════════════════════════════════ */
+// Fungeoid dims selector
+const DIMS_NOTES={
+  1:'<b>1D — Unefunge-98:</b> g/p pop (x) only; { } save 1-component offset; h/l/|/m reflect; ? picks ±x only.',
+  2:'<b>2D — Befunge-98:</b> g/p pop (y,x); { } save 2-component offset; h/l reflect; ? picks from 4 dirs; \\f treated as cell char on load.',
+  3:'<b>3D — Trefunge-98:</b> g/p pop (z,y,x); { } save 3-component offset; h/l work; ? picks from 6 dirs; \\f separates z-planes on load.',
+};
+function setDims(d){
+  fungeDims=d;
+  [1,2,3].forEach(n=>{document.getElementById('btnDims'+n).className='small'+(n===d?' active':'');});
+  document.getElementById('dimsNote').innerHTML=DIMS_NOTES[d];
+  // If currently in edit mode, reload the edit space with new dims setting
+  // (doesn't change data, only affects future loads and execution)
+}
+document.getElementById('btnDims1').onclick=()=>setDims(1);
+document.getElementById('btnDims2').onclick=()=>setDims(2);
+document.getElementById('btnDims3').onclick=()=>setDims(3);
+
+document.getElementById('chkNegSpace').onchange=e=>{negSpace=e.target.checked;};
+document.getElementById('chkFlowGhost').onchange=e=>{showFlowGhost=e.target.checked;_toggleBtn('btnFlowGhost',showFlowGhost);if(!showFlowGhost){_hoverCell=null;drawGrid();}};
+document.getElementById('chkHotpath').onchange=e=>{showHotpath=e.target.checked;_toggleBtn('btnHotpath',showHotpath);drawGrid();};
+document.getElementById('hpMono').onchange=()=>{hotpathIpColor=false;drawGrid();};
+document.getElementById('hpIpColor').onchange=()=>{hotpathIpColor=true;drawGrid();};
+document.getElementById('chkPgFlash').onchange=e=>{showPgFlash=e.target.checked;_toggleBtn('btnPgFlash',showPgFlash);drawGrid();};
+document.getElementById('chkRunReset').onchange=e=>{runReset=e.target.checked;};
+document.getElementById('btnStep').onclick=doStep;
+document.getElementById('btnWalk').onclick=doWalk;
+document.getElementById('btnRun').onclick=doRun;
+document.getElementById('btnReset').onclick=doReset;
+document.getElementById('speedInput').oninput=e=>{speed=Math.max(1,Math.min(9999,parseInt(e.target.value)||1));if(execMode==='walking'){doWalk();doWalk();}};
+document.getElementById('speedInput').onblur=e=>{const v=Math.max(1,Math.min(9999,parseInt(e.target.value)||1));speed=v;e.target.value=v;};
+document.getElementById('btnAuto').onclick=()=>{autoDir=!autoDir;autoDirStringPaused=false;autoDirSkipNext=false;renderWriteDirs();canvas.focus();};
+document.getElementById('btnLoad').onclick=()=>document.getElementById('fileInput').click();
+document.getElementById('fileInput').onchange=e=>{const file=e.target.files[0];if(!file)return;const r=new FileReader();r.onload=ev=>{const bytes=new Uint8Array(ev.target.result);let s='';for(const b of bytes)s+=String.fromCharCode(b);loadFileText(s);tabs[activeTabIdx].name=file.name.replace(/\.(b98|json|txt)$/i,'');_hasUnsavedExport=false;renderTabBar();};r.readAsArrayBuffer(file);e.target.value='';};
+document.getElementById('btnClear').onclick=()=>{document.getElementById('btnClear').style.display='none';document.getElementById('clearconfirm').style.display='flex';};
+document.getElementById('btnClearYes').onclick=()=>{undoableClear();cursorX=null;selSet=new Set();document.getElementById('btnClear').style.display='';document.getElementById('clearconfirm').style.display='none';refresh();};
+document.getElementById('btnClearNo').onclick=()=>{document.getElementById('btnClear').style.display='';document.getElementById('clearconfirm').style.display='none';};
+document.getElementById('btnExportB98').onclick=()=>{const base=tabs[activeTabIdx].name.replace(/\.b98$/i,'').replace(/[\\/:*?"<>|]/g,'_');const fn=prompt('Save as:',base+'.b98');if(fn){downloadText(editSpace.exportB98(),fn);_hasUnsavedExport=false;}};
+document.getElementById('btnExportJSON').onclick=()=>{const base=tabs[activeTabIdx].name.replace(/\.json$/i,'').replace(/[\\/:*?"<>|]/g,'_');const fn=prompt('Save as:',base+'.json');if(fn){downloadText(editSpace.exportJSON(),fn);_hasUnsavedExport=false;}};
+document.getElementById('btnZm').onclick=()=>{vz=negSpace?vz-1:Math.max(0,vz-1);if(cursorX!==null)cursorZ=vz;refresh();};
+document.getElementById('btnZp').onclick=()=>{vz++;if(cursorX!==null)cursorZ=vz;refresh();};
+document.getElementById('btnX10m').onclick=()=>{vx=negSpace?vx-10:Math.max(0,vx-10);refresh();};
+document.getElementById('btnX1m').onclick=()=>{vx=negSpace?vx-1:Math.max(0,vx-1);refresh();};
+document.getElementById('btnX1p').onclick=()=>{vx++;refresh();};
+document.getElementById('btnX10p').onclick=()=>{vx+=10;refresh();};
+document.getElementById('btnY10m').onclick=()=>{vy=negSpace?vy-10:Math.max(0,vy-10);refresh();};
+document.getElementById('btnY1m').onclick=()=>{vy=negSpace?vy-1:Math.max(0,vy-1);refresh();};
+document.getElementById('btnY1p').onclick=()=>{vy++;refresh();};
+document.getElementById('btnY10p').onclick=()=>{vy+=10;refresh();};
+document.getElementById('btnHome').onclick=()=>{vx=0;vy=0;vz=0;refresh();};
+function _toggleBtn(id,state){document.getElementById(id).style.background=state?'color-mix(in srgb,var(--active-bg) 80%,transparent)':'';}
+document.getElementById('btnFlowGhost').onclick=()=>{showFlowGhost=!showFlowGhost;_toggleBtn('btnFlowGhost',showFlowGhost);document.getElementById('chkFlowGhost').checked=showFlowGhost;if(!showFlowGhost){_hoverCell=null;}drawGrid();};
+document.getElementById('btnHotpath').onclick=()=>{showHotpath=!showHotpath;_toggleBtn('btnHotpath',showHotpath);document.getElementById('chkHotpath').checked=showHotpath;drawGrid();};
+document.getElementById('btnPgFlash').onclick=()=>{showPgFlash=!showPgFlash;_toggleBtn('btnPgFlash',showPgFlash);document.getElementById('chkPgFlash').checked=showPgFlash;drawGrid();};
+document.getElementById('btnUndo').onclick=doUndo;
+document.getElementById('btnRedo').onclick=doRedo;
+document.getElementById('btnGoto').onclick=()=>openFindBar();
+// Global Ctrl+Z/Y and Ctrl+F
+document.addEventListener('keydown',e=>{
+  if(!(e.ctrlKey||e.metaKey))return;
+  if(e.key==='f'||e.key==='F'){openFindBar();e.preventDefault();return;}
+  if(document.activeElement&&['INPUT','TEXTAREA'].includes(document.activeElement.tagName))return;
+  if(appMode==='edit'&&e.key==='z'&&!e.shiftKey){doUndo();e.preventDefault();}
+  else if(appMode==='edit'&&(e.key==='y'||e.key==='Z')){doRedo();e.preventDefault();}
+});
+
+/* ═══ FIND / JUMP BAR ═══ */
+function openFindBar(){
+  document.getElementById('findbar').classList.add('open');
+  document.getElementById('findCharIn').focus();
+}
+function closeFindBar(){
+  document.getElementById('findbar').classList.remove('open');
+  findChar=null;findMatches=[];findIdx=0;
+  document.getElementById('findMatchCount').textContent='no matches';
+  drawGrid();
+}
+function runFind(){
+  const v=document.getElementById('findCharIn').value;
+  findChar=v.length?v.charCodeAt(0):null;
+  findMatches=[];findIdx=0;
+  if(findChar===null){document.getElementById('findMatchCount').textContent='no matches';drawGrid();return;}
+  const space=appMode==='run'&&interp?interp.space:editSpace;
+  // Collect all matches across all z levels
+  for (const [k, code] of space.data) {
+    if (code === findChar) {
+     const [x = 0, y = 0, z = 0] = k.split('|').map(Number);
+    if (!isNaN(x) && !isNaN(y) && !isNaN(z)) {
+      findMatches.push(`${x},${y},${z}`);
+      } else {
+      console.warn('Skipping malformed key:', k);
+      }
+    }
+  }
+  // Sort by z,y,x
+  findMatches.sort((a,b)=>{const[ax,ay,az]=a.split(',').map(Number);const[bx,by,bz]=b.split(',').map(Number);return az!==bz?az-bz:ay!==by?ay-by:ax-bx;});
+  document.getElementById('findMatchCount').textContent=findMatches.length?`${findIdx+1}/${findMatches.length}`:'no matches';
+  if(findMatches.length)gotoFindMatch();
+  refresh();
+}
+function gotoFindMatch(){
+  if(!findMatches.length)return;
+  const[x,y,z]=findMatches[findIdx].split(',').map(Number);
+  vx=Math.max(negSpace?-1e9:0,x-Math.floor(cols/2));
+  vy=Math.max(negSpace?-1e9:0,y-Math.floor(rows/2));
+  vz=z;
+  document.getElementById('findMatchCount').textContent=`${findIdx+1}/${findMatches.length}`;
+  drawGrid();
+}
+document.getElementById('findCharIn').oninput=runFind;
+document.getElementById('btnFindPrev').onclick=()=>{if(!findMatches.length)return;findIdx=(findIdx-1+findMatches.length)%findMatches.length;gotoFindMatch();};
+document.getElementById('btnFindNext').onclick=()=>{if(!findMatches.length)return;findIdx=(findIdx+1)%findMatches.length;gotoFindMatch();};
+document.getElementById('btnFindClose').onclick=closeFindBar;
+document.getElementById('fmFind').onchange=()=>{document.getElementById('findCharGroup').style.display='flex';document.getElementById('findJumpGroup').style.display='none';};
+document.getElementById('fmJump').onchange=()=>{document.getElementById('findCharGroup').style.display='none';document.getElementById('findJumpGroup').style.display='flex';};
+document.getElementById('btnJumpGo').onclick=()=>{
+  const x=parseInt(document.getElementById('jumpX').value)||0;
+  const y=parseInt(document.getElementById('jumpY').value)||0;
+  const z=parseInt(document.getElementById('jumpZ').value)||vz;
+  cursorX=x;cursorY=y;cursorZ=z;vz=z;followCursor();canvas.focus();refresh();
+};
+// Close findbar on Escape
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&document.getElementById('findbar').classList.contains('open')){closeFindBar();}});
+
+/* ═══ MOUSEWHEEL ZOOM ═══ */
+canvas.addEventListener('wheel',e=>{
+  e.preventDefault();
+  const delta=e.deltaY>0?-1:1;
+  cellSize=Math.max(4,Math.min(40,cellSize+delta));
+  document.getElementById('optCellSize').value=cellSize;
+  document.getElementById('optCellSizeLabel').textContent=cellSize;
+  resizeCanvas();
+},{passive:false});
+
+/* ═══ BREAKPOINTS ═══ */
+function toggleBreakpoint(x,y,z){
+  const idx=breakpoints.findIndex(bp=>bp.x===x&&bp.y===y&&bp.z===z);
+  if(idx>=0){breakpoints.splice(idx,1);}
+  else{breakpoints.push({id:_bpNextId++,x,y,z,enabled:true,cond:{vel:false,dx:0,dy:0,dz:0,top:null,tick:null},act:{break:true,logOnly:false,fullDump:false,trace:false,traceTarget:'hit',traceOn:true,inject:''}});}
+  if(interp)interp.breakpoints=breakpoints.filter(bp=>bp.enabled).map(bp=>({...bp}));
+  drawGrid();
+}
+function openBpConfig(bp){
+  const el=document.getElementById('bpConfig');
+  document.getElementById('bpConfigTitle').textContent=`Breakpoint @ ${bp.x},${bp.y},${bp.z}`;
+  el._bp=bp;
+  // Fill conditions
+  document.getElementById('bpCondVel').checked=bp.cond.vel;
+  document.getElementById('bpVelDx').value=bp.cond.dx??0;
+  document.getElementById('bpVelDy').value=bp.cond.dy??0;
+  document.getElementById('bpVelDz').value=bp.cond.dz??0;
+  document.getElementById('bpCondTop').checked=bp.cond.top!==null;
+  document.getElementById('bpTopVal').value=bp.cond.top??0;
+  document.getElementById('bpCondTick').checked=bp.cond.tick!==null;
+  document.getElementById('bpTickOp').value=bp.cond.tick?.op??'<';
+  document.getElementById('bpTickVal').value=bp.cond.tick?.n??0;
+  // Fill actions
+  document.getElementById('bpActBreak').checked=bp.act.break;
+  document.getElementById('bpActLog').checked=bp.act.logOnly;
+  document.getElementById('bpActFullDump').checked=bp.act.fullDump;
+  document.getElementById('bpActTrace').checked=bp.act.trace;
+  document.getElementById('bpTraceTarget').value=bp.act.traceTarget;
+  document.getElementById('bpTraceDir').value=bp.act.traceOn?'1':'0';
+  document.getElementById('bpActInject').checked=!!bp.act.inject;
+  document.getElementById('bpInjectVals').value=bp.act.inject||'';
+  // Position near cursor
+  const r=canvas.getBoundingClientRect();
+  el.style.left=Math.min(r.left+80,window.innerWidth-330)+'px';
+  el.style.top=Math.min(r.top+40,window.innerHeight-350)+'px';
+  el.classList.add('open');
+}
+function saveBpConfig(){
+  const el=document.getElementById('bpConfig');const bp=el._bp;if(!bp)return;
+  bp.cond.vel=document.getElementById('bpCondVel').checked;
+  bp.cond.dx=parseInt(document.getElementById('bpVelDx').value)||0;
+  bp.cond.dy=parseInt(document.getElementById('bpVelDy').value)||0;
+  bp.cond.dz=parseInt(document.getElementById('bpVelDz').value)||0;
+  bp.cond.top=document.getElementById('bpCondTop').checked?parseInt(document.getElementById('bpTopVal').value)||0:null;
+  bp.cond.tick=document.getElementById('bpCondTick').checked?{op:document.getElementById('bpTickOp').value,n:parseInt(document.getElementById('bpTickVal').value)||0}:null;
+  bp.act.break=document.getElementById('bpActBreak').checked;
+  bp.act.logOnly=document.getElementById('bpActLog').checked;
+  bp.act.fullDump=document.getElementById('bpActFullDump').checked;
+  bp.act.trace=document.getElementById('bpActTrace').checked;
+  bp.act.traceTarget=document.getElementById('bpTraceTarget').value;
+  bp.act.traceOn=document.getElementById('bpTraceDir').value==='1';
+  bp.act.inject=document.getElementById('bpActInject').checked?document.getElementById('bpInjectVals').value:'';
+  if(interp)interp.breakpoints=breakpoints.filter(b=>b.enabled).map(b=>({...b}));
+}
+document.getElementById('btnBpClose').onclick=()=>{saveBpConfig();document.getElementById('bpConfig').classList.remove('open');};
+document.getElementById('btnBpDelete').onclick=()=>{
+  const bp=document.getElementById('bpConfig')._bp;
+  if(bp)breakpoints.splice(breakpoints.indexOf(bp),1);
+  document.getElementById('bpConfig').classList.remove('open');
+  if(interp)interp.breakpoints=breakpoints.filter(b=>b.enabled).map(b=>({...b}));
+  drawGrid();
+};
+document.getElementById('btnBpDisable').onclick=()=>{
+  const bp=document.getElementById('bpConfig')._bp;
+  if(bp){bp.enabled=!bp.enabled;document.getElementById('btnBpDisable').textContent=bp.enabled?'Disable':'Enable';}
+  if(interp)interp.breakpoints=breakpoints.filter(b=>b.enabled).map(b=>({...b}));
+  drawGrid();
+};
+document.addEventListener('mousedown',e=>{
+  const bp=document.getElementById('bpConfig');
+  if(bp.classList.contains('open')&&!bp.contains(e.target))saveBpConfig();
+});
+
+/* ═══ TRACE CHECKBOX ═══ */
+document.getElementById('chkTrace').onchange=e=>{
+  traceGlobal=e.target.checked;
+  if(interp)interp.traceGlobal=traceGlobal;
+};
+
+
+/* ═══ TRACE VIEWER ═══ */
+function toggleIpTrace(ipId){
+  if(!interp)return;
+  const ip=interp.ips.find(i=>i.id===ipId)||interp.deadIps.find(i=>i.id===ipId);
+  if(ip)ip.tracing=!ip.tracing;
+  renderStack();
+}
+function openTraceViewer(ipId){
+  _traceViewerIpId=ipId;
+  const el=document.getElementById('traceViewer');
+  el.style.top='80px';el.style.left='260px';
+  el.classList.add('open');
+  renderTraceViewer();
+}
+function renderTraceViewer(){
+  if(_traceViewerIpId===null)return;
+  const allIps=interp?[...interp.ips,...interp.deadIps]:[];
+  const ip=allIps.find(i=>i.id===_traceViewerIpId);
+  document.getElementById('traceViewerTitle').textContent=`Trace — IP #${_traceViewerIpId}${ip?' ('+ip.traceLog.length+' entries)':'(gone)'}`;
+  const tbody=document.getElementById('traceBody');
+  tbody.innerHTML='';
+  const log=ip?ip.traceLog:[];
+  const fmtVal=v=>{const s=v>=32&&v<127?` <span style="color:var(--stack-ch)">'${escHtml(String.fromCharCode(v))}'</span>`:'';return`${v}${s}`;};
+  const fmtList=arr=>arr.map(fmtVal).join(' ');
+  log.slice(-500).forEach(e=>{
+    const tr=document.createElement('tr');
+    const instrCh=e.code>=32&&e.code<127?escHtml(String.fromCharCode(e.code)):`#${e.code}`;
+    const popStr=e.popped.length?`<span class="trc-pop">↑ ${fmtList(e.popped)}</span>`:'';
+    const pushStr=e.pushed.length?`<span class="trc-push">↓ ${fmtList(e.pushed)}</span>`:'';
+    const dirStr=e.dir?`<span class="trc-dir">${e.dir.by}: (${e.dir.from.dx},${e.dir.from.dy},${e.dir.from.dz})→(${e.dir.to.dx},${e.dir.to.dy},${e.dir.to.dz})</span>`:'';
+    const fullStr=e.fullStack?`<br><span class="trc-full">[${e.fullStack.map(fmtVal).join(' ')}]</span>`:'';
+    tr.innerHTML=`<td>${e.tick}</td><td>${e.x},${e.y},${e.z}</td><td style="color:var(--ref-char)">${instrCh}</td><td>${popStr}</td><td>${pushStr}</td><td>${dirStr}${fullStr}</td>`;
+    tbody.appendChild(tr);
+  });
+  // Auto-scroll to bottom
+  const tbl=document.getElementById('traceTable');tbl.scrollTop=tbl.scrollHeight;
+}
+document.getElementById('btnTraceClose').onclick=()=>{document.getElementById('traceViewer').classList.remove('open');_traceViewerIpId=null;};
+document.getElementById('btnTraceClear').onclick=()=>{
+  if(!interp)return;
+  const ip=[...interp.ips,...interp.deadIps].find(i=>i.id===_traceViewerIpId);
+  if(ip)ip.traceLog=[];renderTraceViewer();
+};
+document.getElementById('btnTraceDump').onclick=()=>openTraceDumpModal([_traceViewerIpId].filter(x=>x!==null));
+
+// Make trace viewer draggable
+{
+  const hdr=document.getElementById('traceViewerHdr');const tv=document.getElementById('traceViewer');
+  let drag=false,ox=0,oy=0,ex=0,ey=0;
+  hdr.addEventListener('mousedown',e=>{if(e.button!==0)return;drag=true;const r=tv.getBoundingClientRect();ex=r.left;ey=r.top;ox=e.clientX;oy=e.clientY;});
+  document.addEventListener('mousemove',e=>{if(!drag)return;tv.style.left=(ex+(e.clientX-ox))+'px';tv.style.top=(ey+(e.clientY-oy))+'px';});
+  document.addEventListener('mouseup',()=>drag=false);
+}
+
+/* ═══ TRACE DUMP MODAL ═══ */
+function openTraceDumpModal(preselect=[]){
+  const modal=document.getElementById('traceDumpModal');
+  const selDiv=document.getElementById('traceDumpIpSel');
+  selDiv.innerHTML='';
+  const allIps=interp?[...interp.ips,...interp.deadIps]:[];
+  allIps.forEach(ip=>{
+    const lbl=document.createElement('label');lbl.style.cssText='display:flex;align-items:center;gap:4px;';
+    const cb=document.createElement('input');cb.type='checkbox';cb.value=ip.id;cb.checked=preselect.includes(ip.id)||preselect.length===0;
+    cb.onchange=buildDumpText;
+    lbl.append(cb,`IP #${ip.id} (${ip.traceLog.length} entries)`);
+    selDiv.appendChild(lbl);
+  });
+  buildDumpText();
+  modal.classList.add('open');
+}
+function buildDumpText(){
+  const allIps=interp?[...interp.ips,...interp.deadIps]:[];
+  const checked=[...document.querySelectorAll('#traceDumpIpSel input:checked')].map(cb=>parseInt(cb.value));
+  const chOf=c=>c>=32&&c<127?String.fromCharCode(c):`#${c}`;
+  const ips=allIps.filter(ip=>checked.includes(ip.id)).map(ip=>({
+    id:ip.id,color:ip.color,
+    log:ip.traceLog.map(e=>({
+      tick:e.tick,ipId:e.ipId,
+      x:e.x,y:e.y,z:e.z,
+      instr:chOf(e.code),code:e.code,
+      popped:e.popped,pushed:e.pushed,
+      dir:e.dir||null,
+      fullStack:e.fullStack||null,
+      stringMode:!!e.stringMode
+    }))
+  }));
+  const out=JSON.stringify({format:'trefunge98-trace',exported:new Date().toISOString(),ips},null,2);
+  document.getElementById('traceDumpTA').value=out;
+}
+document.getElementById('btnTraceDumpCopy').onclick=()=>navigator.clipboard.writeText(document.getElementById('traceDumpTA').value);
+document.getElementById('btnTraceDumpClose').onclick=()=>document.getElementById('traceDumpModal').classList.remove('open');
+document.getElementById('btnTraceDumpOpen').onclick=()=>openTraceDumpModal([]);
+// Download JSON button
+document.getElementById('btnTraceDumpSave').onclick=()=>{
+  const text=document.getElementById('traceDumpTA').value;if(!text)return;
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'application/json'}));
+  a.download=`trace-${tabs[activeTabIdx].name.replace(/[\\/:*?"<>|]/g,'_')}.json`;
+  a.click();URL.revokeObjectURL(a.href);
+};
+document.getElementById('btnDesel').onclick=()=>{selSet=new Set();refresh();};
+document.getElementById('btnCopyBP').onclick=()=>copySelection();
+document.getElementById('btnDelSel').onclick=()=>deleteSelection();
+
+function copySelection(){
+  const space=appMode==='run'&&interp?interp.space:editSpace;
+  const coords=[...selSet].map(k=>{const[x,y,z]=k.split(',').map(Number);return{x,y,z};});if(!coords.length)return;
+  const bx=Math.min(...coords.map(c=>c.x)),by=Math.min(...coords.map(c=>c.y)),bz=Math.min(...coords.map(c=>c.z));
+  const cells=coords.map(c=>({dx:c.x-bx,dy:c.y-by,dz:c.z-bz,code:space.get(c.x,c.y,c.z)})).filter(c=>c.code!==32);
+  if(!cells.length)return;
+  blueprints.push({name:`Blueprint ${blueprints.length+1}`,cells});
+  if(!panels.bp.open){panels.bp.open=true;applyPanelStates();resizeCanvas();}refresh();
+}
+function deleteSelection(){
+  _flushBurst();
+  for(const k of selSet){const[x,y,z]=k.split(',').map(Number);editSpace.set(x,y,z,32);}
+  _commitPending();
+  selSet=new Set();refresh();
+}
+function pasteLastBlueprint(){
+  if(!blueprints.length)return;
+  const bp=blueprints[blueprints.length-1];
+  const ox=cursorX!==null?cursorX:vx,oy=cursorY!==null?cursorY:vy,oz=cursorZ!==null?cursorZ:vz;
+  _flushBurst();
+  bp.cells.forEach(c=>{const tx=ox+c.dx,ty=oy+c.dy,tz=oz+c.dz;if(negSpace||(tx>=0&&ty>=0&&tz>=0)){const from=editSpace.get(tx,ty,tz);editSpace.set(tx,ty,tz,c.code);if(from!==c.code){if(!_pendingDeltas)_pendingDeltas=[];_pendingDeltas.push({x:tx,y:ty,z:tz,from,to:c.code});}}});
+  _commitPending();
+  refresh();
+}
+// Dismiss blueprint popup on outside click
+document.addEventListener('mousedown',e=>{
+  const popup=document.getElementById('bpPopup');
+  if(popup.classList.contains('open')&&!popup.contains(e.target))hideBPPopup();
+});
+// Bottom panel resize
+{
+  const bottomEl=document.getElementById('bottom');
+  const handle=document.getElementById('bottomhandle');
+  let resizing=false,startY=0,startH=0;
+  handle.addEventListener('mousedown',e=>{resizing=true;startY=e.clientY;startH=bottomEl.offsetHeight;handle.classList.add('dragging');e.preventDefault();});
+  document.addEventListener('mousemove',e=>{if(!resizing)return;const newH=Math.max(60,Math.min(500,startH-(e.clientY-startY)));bottomEl.style.height=newH+'px';resizeCanvas();});
+  document.addEventListener('mouseup',()=>{if(resizing){resizing=false;handle.classList.remove('dragging');}});
+}
+document.getElementById('btnClearOut').onclick=()=>{if(interp)interp.output='';_lastOutputLen=0;document.getElementById('outpre').textContent='';};
+document.getElementById('btnCopyOut').onclick=()=>{const txt=document.getElementById('outpre').textContent;navigator.clipboard.writeText(txt).catch(()=>{const ta=document.createElement('textarea');ta.value=txt;document.body.appendChild(ta);ta.select();document.execCommand('copy');document.body.removeChild(ta);});};
+// Ctrl/Cmd+Enter sends mid-run; plain Enter is a newline in the textarea
+// Update buffer preview as user types (only matters when idle)
+document.getElementById('optCellSize').oninput=e=>{cellSize=+e.target.value;document.getElementById('optCellSizeLabel').textContent=cellSize;resizeCanvas();};
+document.getElementById('optUIScale').oninput=e=>{const pct=+e.target.value;document.getElementById('optUIScaleLabel').textContent=pct+'%';applyUIScale(pct);};
+
+
+/* ═══════════════════════════════════════════════════════════
+   AUTOSAVE  (localStorage)
+   Saves: tab code+names+breakpoints+viewport, blueprints,
+          theme, options. Skips: runtime interpreter state,
+          undo history, trace logs.
+   Key: 'trefunge98_autosave'
+   ═══════════════════════════════════════════════════════════ */
+const AUTOSAVE_KEY='trefunge98_autosave';
+let _autosaveTimer=null;
+let _autosaveDirty=false;
+let _autosaveEnabled=true;
+let _hasUnsavedExport=false; // true after any edit, cleared on export or load
+
+function autosaveSerialize(){
+  // Flush active tab state into its Tab object first
+  _saveTab(activeTabIdx);
+  const tabData=tabs.map(t=>({
+    name:t.name,
+    cells:[...t.editSpace.data.entries()].map(([k,v])=>{const parts=k.split('|').map(Number);return{x:parts[0],y:parts[1],z:parts[2]??0,v};}),
+    vx:t.vx,vy:t.vy,vz:t.vz,
+    cursorX:t.cursorX,cursorY:t.cursorY,cursorZ:t.cursorZ,
+    breakpoints:t.breakpoints,
+    traceGlobal:t.traceGlobal,
+    inputLine:t.inputLine,
+    outputText:t.outputText||'',
+  }));
+  const shared={
+    activeTabIdx,
+    blueprints,
+    theme:currentThemeKey,
+    cellSize,uiScale,
+    negSpace,fungeDims,
+    showFlowGhost,showHotpath,hotpathIpColor,showPgFlash,
+    panels:{
+      bp:{open:panels.bp.open,width:panels.bp.width},
+      ascii:{open:panels.ascii.open,width:panels.ascii.width},
+      ref:{open:panels.ref.open,width:panels.ref.width},
+      opts:{open:panels.opts.open,width:panels.opts.width},
+    },
+  };
+  return JSON.stringify({format:'trefunge98_autosave',v:1,saved:Date.now(),tabs:tabData,shared});
+}
+
+function autosaveRestore(json){
+  let data;
+  try{data=JSON.parse(json);}catch(e){return false;}
+  if(!data||data.format!=='trefunge98_autosave')return false;
+  const{shared,tabs:tabData}=data;
+  // Restore shared
+  if(shared.theme)applyTheme(shared.theme);
+  if(shared.cellSize){cellSize=shared.cellSize;document.getElementById('optCellSize').value=cellSize;document.getElementById('optCellSizeLabel').textContent=cellSize;}
+  if(shared.uiScale)applyUIScale(shared.uiScale);
+  if(typeof shared.negSpace==='boolean'){negSpace=shared.negSpace;document.getElementById('chkNegSpace').checked=negSpace;}
+  if(shared.fungeDims){fungeDims=shared.fungeDims;}
+  if(typeof shared.showFlowGhost==='boolean'){showFlowGhost=shared.showFlowGhost;document.getElementById('chkFlowGhost').checked=showFlowGhost;_toggleBtn('btnFlowGhost',showFlowGhost);}
+  if(typeof shared.showHotpath==='boolean'){showHotpath=shared.showHotpath;document.getElementById('chkHotpath').checked=showHotpath;_toggleBtn('btnHotpath',showHotpath);}
+  if(typeof shared.hotpathIpColor==='boolean'){hotpathIpColor=shared.hotpathIpColor;document.getElementById(hotpathIpColor?'hpIpColor':'hpMono').checked=true;}
+  if(typeof shared.showPgFlash==='boolean'){showPgFlash=shared.showPgFlash;document.getElementById('chkPgFlash').checked=showPgFlash;_toggleBtn('btnPgFlash',showPgFlash);}
+  if(shared.panels){Object.entries(shared.panels).forEach(([k,v])=>{if(panels[k]){panels[k].open=v.open;panels[k].width=v.width;}});}
+  if(shared.blueprints)blueprints=shared.blueprints;
+  // Restore tabs
+  tabs=tabData.map(td=>{
+    const t=new Tab(td.name);
+    if(td.cells)td.cells.forEach(({x,y,z,v})=>t.editSpace.set(x,y,z,v));
+    t.vx=td.vx??0;t.vy=td.vy??0;t.vz=td.vz??0;
+    t.cursorX=td.cursorX??null;t.cursorY=td.cursorY??null;t.cursorZ=td.cursorZ??null;
+    t.breakpoints=td.breakpoints??[];
+    t.traceGlobal=td.traceGlobal??false;
+    t.inputLine=td.inputLine??'';
+    t.outputText=td.outputText??'';
+    return t;
+  });
+  if(!tabs.length)tabs=[new Tab()];
+  activeTabIdx=Math.min(shared.activeTabIdx??0,tabs.length-1);
+  _loadTab(activeTabIdx);
+  return true;
+}
+
+function triggerAutosave(){
+  if(!_autosaveEnabled)return;
+  _autosaveDirty=true;
+  _hasUnsavedExport=true;
+  clearTimeout(_autosaveTimer);
+  _autosaveTimer=setTimeout(()=>{
+    if(!_autosaveDirty)return;
+    try{
+      localStorage.setItem(AUTOSAVE_KEY,autosaveSerialize());
+      _autosaveDirty=false;
+      _showAutosaveFlash();
+    }catch(e){console.warn('Autosave failed:',e);}
+  },1500);
+}
+
+function _showAutosaveFlash(){
+  let el=document.getElementById('autosaveFlash');
+  if(!el){
+    el=document.createElement('span');el.id='autosaveFlash';
+    el.style.cssText='position:fixed;bottom:8px;right:14px;font-size:0.72em;color:var(--text-muted);pointer-events:none;opacity:0;transition:opacity 0.4s;z-index:9999;font-family:monospace';
+    document.body.appendChild(el);
+  }
+  el.textContent='autosaved ✓';
+  el.style.opacity='1';
+  clearTimeout(el._t);
+  el._t=setTimeout(()=>el.style.opacity='0',2000);
+}
+
+// Hook autosave into every write path — done directly in refresh() below
+// and via beforeunload
+window.addEventListener('beforeunload',e=>{
+  // Always do a final save attempt first
+  try{localStorage.setItem(AUTOSAVE_KEY,autosaveSerialize());_autosaveDirty=false;}catch(err){}
+  // Warn if there are unsaved changes (i.e. edits since last explicit export)
+  if(_hasUnsavedExport){
+    e.preventDefault();
+    e.returnValue='You have unsaved changes. Are you sure you want to close?';
+    return e.returnValue;
+  }
+});
+
+function clearAutosave(){
+  try{localStorage.removeItem(AUTOSAVE_KEY);}catch(e){}
+}
+
+function autosaveStatus(){
+  try{
+    const raw=localStorage.getItem(AUTOSAVE_KEY);
+    if(!raw)return null;
+    const d=JSON.parse(raw);
+    return d.saved?new Date(d.saved):null;
+  }catch(e){return null;}
+}
+
+buildAsciiPanel();
+buildRefPanel();
+buildThemeGrid();
+applyTheme('ocean');
+
+// ── Autosave restore ──────────────────────────────────────
+{
+  let restored=false;
+  try{const saved=localStorage.getItem(AUTOSAVE_KEY);if(saved)restored=autosaveRestore(saved);}catch(e){console.warn('Autosave restore failed:',e);}
+  if(restored){
+    applyPanelStates();
+    const savedAt=autosaveStatus();
+    if(savedAt){
+      const ago=Math.round((Date.now()-savedAt)/1000);
+      const label=ago<60?`${ago}s ago`:ago<3600?`${Math.round(ago/60)}m ago`:`${Math.round(ago/3600)}h ago`;
+      // Show briefly in status bar after first refresh
+      setTimeout(()=>{const st=document.getElementById('statustext');const prev=st.textContent;st.textContent=`↩ Restored autosave (${label})`;setTimeout(()=>{if(st.textContent.startsWith('↩'))st.textContent=prev||'';},3000);},200);
+    }
+  }
+}
+
+renderTabBar();
+applyUIScale(115);
+if(!document.body.dataset.restored)applyPanelStates();
+new ResizeObserver(()=>resizeCanvas()).observe(document.getElementById('gridwrap'));
+renderWriteDirs();
+resizeCanvas();
+refresh();
+
+</script>
+</body>
+</html>
