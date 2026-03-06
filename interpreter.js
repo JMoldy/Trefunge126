@@ -237,6 +237,22 @@ class InstructionExecutor{
     }
 
 
+
+    // PAWS 0x50415753 — millisecond IP pause
+    libs.set(0x50415753,{
+      81:ip=>{                                                          // Q: zero delta for N ms, then restore
+        const n=ip.toss.pop();
+        const dx=ip.dx,dy=ip.dy,dz=ip.dz;
+        ip.dx=0;ip.dy=0;ip.dz=0;    // zero actual delta
+        setTimeout(()=>{                                                 // restore only active dims
+          ip.dx=dx;
+          if(this.I.dims>=2)ip.dy=dy;
+          if(this.I.dims>=3)ip.dz=dz;
+        },Math.max(0,n));
+        ip.x+=dx;ip.y+=dy;ip.z+=dz; // manually advance using saved delta
+        ip._skipAdvance=true;        // suppress post-execute advance
+      },
+    });
     // TURT 0x54555254 — Turtle graphics
     {
       let tx=0,ty=0,th=0; // position, heading (degrees, 0=east, CCW)
@@ -298,6 +314,7 @@ class InstructionExecutor{
         return _ac;
       };
       const stop=()=>{if(_osc){try{_osc.stop();}catch(e){}}_osc=null;};
+      window._museStop=stop;
       const play=(freq,dur)=>{
         const a=ac();stop();
         const o=a.createOscillator();o.type=_wave;
@@ -605,6 +622,7 @@ class Interpreter{
     this.pgFlash=this.pgFlash.filter(f=>{f.ttl--;return f.ttl>0;});
     for(const ip of this.ips){
       if(!ip.alive)continue;
+
       const c=this.space.get(ip.x,ip.y,ip.z);
       // Heatmap
       const hk=`${ip.x}|${ip.y}|${ip.z}`;
@@ -669,7 +687,7 @@ class Interpreter{
         }
       }
       if(ip.alive){
-        this._advance(ip);
+        if(ip._skipAdvance){ip._skipAdvance=false;}else{this._advance(ip);}
         if(ip._fork){this._advance(ip._fork);next.push(ip._fork);ip._fork=null;}
         next.push(ip);
       }else this.deadIps.push(ip);

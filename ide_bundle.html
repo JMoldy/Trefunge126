@@ -53,7 +53,7 @@ canvas#grid{position:absolute;top:0;left:0;outline:none}
 #inrow{display:flex}
 #inline{flex:1;background:var(--input-bg);border:1px solid var(--border);color:var(--text);
   padding:2px 6px;border-radius:var(--btn-radius,3px);font-size:0.78em;outline:none;font-family:inherit;
-  resize:vertical;min-height:3em;max-height:12em;line-height:1.4}
+  resize:vertical;min-height:4em;max-height:14em;line-height:1.4}
 .sep{width:1px;height:18px;background:var(--border);flex-shrink:0}
 .label{font-size:0.69em;color:var(--lbl-color);letter-spacing:1px;text-transform:uppercase}
 #modebadge{font-size:0.78em;padding:1px 7px;border-radius:2px}
@@ -199,6 +199,18 @@ canvas.bpcanvas{display:block;margin:3px 0;border:1px solid var(--border);max-he
 .bpcfg-section{border-top:1px solid var(--border);margin-top:8px;padding-top:5px;
   font-size:0.72em;color:var(--text-muted);margin-bottom:3px}
 /* ── Trace dump modal ── */
+
+/* ── TURT panel ── */
+#turtPanel{display:none;position:fixed;background:var(--bg1);border:1px solid var(--accent);
+  border-radius:4px;z-index:7400;box-shadow:0 4px 24px rgba(0,0,0,0.6);flex-direction:column;
+  top:60px;right:20px;width:520px;max-width:96vw;}
+#turtPanel.open{display:flex}
+#turtHdr{display:flex;align-items:center;gap:6px;padding:6px 10px;
+  background:var(--bg2);border-bottom:1px solid var(--border);cursor:move;flex-shrink:0;user-select:none}
+#turtHdr span{flex:1;font-size:0.85em;font-weight:bold;color:var(--text-dim)}
+#turtCanvas{display:block;background:#000;width:100%;image-rendering:pixelated}
+#turtControls{display:flex;gap:6px;padding:5px 8px;background:var(--bg2);
+  border-top:1px solid var(--border);align-items:center;font-size:0.78em;flex-shrink:0}
 #traceDumpModal{display:none;position:fixed;inset:0;background:rgba(0,0,0,0.6);z-index:10500;
   align-items:center;justify-content:center}
 #traceDumpModal.open{display:flex}
@@ -216,6 +228,18 @@ canvas.bpcanvas{display:block;margin:3px 0;border:1px solid var(--border);max-he
 .ptab-close:hover{color:var(--danger-text);background:var(--danger-bg)}
 .ptab-add{background:transparent;border:none;color:var(--text-muted);font-size:1em;cursor:pointer;padding:2px 9px;align-self:stretch;border-right:1px solid var(--border)}
 .ptab-add:hover{color:var(--text);background:var(--bg1)}
+
+/* ── TURT panel ── */
+#turtPanel{display:none;position:fixed;background:var(--bg1);border:1px solid var(--accent);
+  border-radius:4px;z-index:7400;box-shadow:0 4px 24px rgba(0,0,0,0.6);flex-direction:column;
+  top:60px;right:20px;width:520px;max-width:96vw;}
+#turtPanel.open{display:flex}
+#turtHdr{display:flex;align-items:center;gap:6px;padding:6px 10px;
+  background:var(--bg2);border-bottom:1px solid var(--border);cursor:move;flex-shrink:0;user-select:none}
+#turtHdr span{flex:1;font-size:0.85em;font-weight:bold;color:var(--text-dim)}
+#turtCanvas{display:block;background:#000;width:100%;image-rendering:pixelated}
+#turtControls{display:flex;gap:6px;padding:5px 8px;background:var(--bg2);
+  border-top:1px solid var(--border);align-items:center;font-size:0.78em;flex-shrink:0}
 </style>
 </head>
 <body>
@@ -556,9 +580,25 @@ canvas.bpcanvas{display:block;margin:3px 0;border:1px solid var(--border);max-he
     </div>
   </div>
 </div>
+
+<div id="turtPanel">
+  <div id="turtHdr">
+    <span>TURT — Turtle Graphics</span>
+    <button class="small" id="btnTurtClear" style="font-size:0.75em">Clear</button>
+    <button class="small" id="btnTurtClose" style="font-size:0.75em">Close</button>
+  </div>
+  <canvas id="turtCanvas" width="500" height="400"></canvas>
+  <div id="turtControls">
+    <span style="color:var(--text-muted)">pos: <span id="turtPos">0, 0</span></span>
+    <span style="color:var(--text-muted)">heading: <span id="turtHeading">0</span>°</span>
+    <span style="color:var(--text-muted)">pen: <span id="turtPen">down</span></span>
+  </div>
+</div>
 <script>
-// ── FungeSpace · Stack · IP ──────────────────────────────
 'use strict';
+/* ═══════════════════════════════════════════════════════════
+   FUNGE SPACE
+   ═══════════════════════════════════════════════════════════ */
 class FungeSpace{
   constructor(){this.data=new Map();this._b=null;}
   _k(x,y,z){return z===0?`${x|0}|${y|0}`:`${x|0}|${y|0}|${z|0}`}
@@ -581,7 +621,7 @@ class FungeSpace{
     if(this._b)return this._b;
     if(!this.data.size)return{x0:0,x1:0,y0:0,y1:0,z0:0,z1:0};
     let x0=2e9,x1=-2e9,y0=2e9,y1=-2e9,z0=2e9,z1=-2e9;
-    for(const k of this.data.keys()){const[x,y,z]=k.split('|').map(Number);if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;if(z<z0)z0=z;if(z>z1)z1=z;}
+    for(const k of this.data.keys()){const p=k.split('|').map(Number);const x=p[0],y=p[1],z=p[2]??0;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;if(z<z0)z0=z;if(z>z1)z1=z;}
     return this._b={x0,x1,y0,y1,z0,z1};
   }
   load(src,dims=3){
@@ -811,14 +851,10 @@ function buildLibs(self) {
   
 }
 
-
-// ── InstructionExecutor · Interpreter ────────────────────
-// Requires: funge-space.js, fingerprints.js
-
 class InstructionExecutor{
   constructor(interp){
     this.I=interp;
-    this.libs=buildLibs(this);
+    this.libs=this._buildLibs();
     // 256-slot LUT for hot-path instructions (no Map/switch overhead)
     const lut=this.lut=new Array(256).fill(null);
     // digits 0-9
@@ -893,7 +929,272 @@ class InstructionExecutor{
     while((c=I.readChar())!==null&&c!==10)s+=String.fromCharCode(c);
     return s;
   }
-  // _buildLibs moved to fingerprints.js
+  _buildLibs(){
+    const libs=new Map();
+    const nul={};for(let c=65;c<=90;c++)nul[c]=ip=>this._reflect(ip);libs.set(0x4E554C4C,nul);
+    libs.set(0x524F4D41,{67:ip=>ip.toss.push(100),68:ip=>ip.toss.push(500),73:ip=>ip.toss.push(1),76:ip=>ip.toss.push(50),77:ip=>ip.toss.push(1000),86:ip=>ip.toss.push(5),88:ip=>ip.toss.push(10)});
+    libs.set(0x4D4F4455,{
+      77:ip=>{const b=ip.toss.pop(),a=ip.toss.pop();ip.toss.push(b?((a%b)+b)%b:0)},  // M floored
+      82:ip=>{const b=ip.toss.pop(),a=ip.toss.pop();ip.toss.push(b?(a%b)|0:0)},       // R C99 signed
+      85:ip=>{const b=ip.toss.pop(),a=ip.toss.pop();if(!b){ip.toss.push(0);return}const r=a%b;ip.toss.push(r<0?(r+Math.abs(b))|0:r|0)} // U always non-negative
+    });
+    libs.set(0x424F4F4C,{65:ip=>{const b=ip.toss.pop(),a=ip.toss.pop();ip.toss.push(a&b)},78:ip=>{ip.toss.push(~ip.toss.pop())},79:ip=>{const b=ip.toss.pop(),a=ip.toss.pop();ip.toss.push(a|b)},88:ip=>{const b=ip.toss.pop(),a=ip.toss.pop();ip.toss.push(a^b)}});
+    const hs=Date.now(),hm=new Map();
+    libs.set(0x48525449,{69:ip=>hm.delete(ip.id),71:ip=>ip.toss.push(1),77:ip=>hm.set(ip.id,performance.now()*1000|0),83:ip=>ip.toss.push(((Date.now()-hs)/1000)|0),84:ip=>{const m=hm.get(ip.id);if(m==null){this._reflect(ip);return}ip.toss.push((performance.now()*1000|0)-m)}});
+    // ── Helper closures shared across fingerprints ──────────
+    const popStr=ip=>{const d=ip.toss.d,i=d.lastIndexOf(0);let chars;if(i<0){chars=d.splice(0);}else{chars=d.splice(i+1);d.pop();}return chars.reverse().map(c=>String.fromCharCode(c)).join('');};
+    const pushStr=(ip,s)=>{ip.toss.push(0);for(let i=s.length-1;i>=0;i--)ip.toss.push(s.charCodeAt(i));};
+
+    // BASE 0x42415345 — I/O in other bases
+    libs.set(0x42415345,{
+      66:ip=>{const n=ip.toss.pop();this.output+=(n>>>0).toString(2)+' ';},          // B binary
+      72:ip=>{const n=ip.toss.pop();this.output+=(n>>>0).toString(16).toUpperCase()+' ';}, // H hex
+      73:ip=>{const b=ip.toss.pop();const s=this._readLine().trim();const v=parseInt(s,b);ip.toss.push(isNaN(v)?0:v);}, // I read
+      78:ip=>{const b=ip.toss.pop(),n=ip.toss.pop();if(b<2||b>36){this._reflect(ip);return}this.output+=(n<0?'-':'')+Math.abs(n).toString(b).toUpperCase()+' ';},
+      79:ip=>{const n=ip.toss.pop();this.output+=(n>>>0).toString(8)+' ';},          // O octal
+    });
+
+    // FRTH 0x46525448 — Forth stack ops
+    libs.set(0x46525448,{
+      68:ip=>{ip.toss.push(ip.toss.d.length);},                                       // D depth
+      76:ip=>{const n=ip.toss.pop(),d=ip.toss.d;                                      // L roll
+        if(n===0)return;
+        if(n>0){const item=d.splice(d.length-1-n,1)[0]??0;d.push(item);}
+        else{const item=d.pop()??0;d.splice(Math.max(0,d.length+n),0,item);}},
+      79:ip=>{const b=ip.toss.pop(),a=ip.toss.pop();ip.toss.push(a);ip.toss.push(b);ip.toss.push(a);}, // O over
+      80:ip=>{const n=ip.toss.pop();if(n<0){this._reflect(ip);return}                 // P pick
+        ip.toss.push(ip.toss.d[ip.toss.d.length-1-n]??0);},
+      82:ip=>{const c=ip.toss.pop(),b=ip.toss.pop(),a=ip.toss.pop();                 // R rot
+        ip.toss.push(b);ip.toss.push(c);ip.toss.push(a);},
+    });
+
+    // IMTH 0x494d5448 — Integer math
+    libs.set(0x494d5448,{
+      65:ip=>{const n=ip.toss.pop();if(n<0){this._reflect(ip);return}                 // A average
+        let s=0;for(let i=0;i<n;i++)s+=ip.toss.pop();ip.toss.push(n?Math.round(s/n):0);},
+      66:ip=>{ip.toss.push(Math.abs(ip.toss.pop()));},                                 // B abs
+      67:ip=>{ip.toss.push(ip.toss.pop()*100);},                                       // C *100
+      68:ip=>{const n=ip.toss.pop();ip.toss.push(n>0?n-1:n<0?n+1:0);},               // D decrease toward 0
+      69:ip=>{ip.toss.push(ip.toss.pop()*10000);},                                     // E *10000
+      70:ip=>{let n=ip.toss.pop(),f=1;if(n<0){this._reflect(ip);return}               // F factorial
+        for(let i=2;i<=n;i++)f*=i;ip.toss.push(f|0);},
+      71:ip=>{const n=ip.toss.pop();ip.toss.push(n>0?1:n<0?-1:0);},                  // G sign
+      72:ip=>{ip.toss.push(ip.toss.pop()*1000);},                                      // H *1000
+      73:ip=>{const n=ip.toss.pop();ip.toss.push(n>0?n+1:n<0?n-1:0);},               // I increase away from 0
+      76:ip=>{const c=ip.toss.pop(),n=ip.toss.pop();ip.toss.push(c>=0?n<<c:n>>(-c));}, // L shift left
+      78:ip=>{const n=ip.toss.pop();if(n<=0){this._reflect(ip);return}                // N min
+        let m=ip.toss.pop();for(let i=1;i<n;i++){const v=ip.toss.pop();if(v<m)m=v;}ip.toss.push(m);},
+      82:ip=>{const c=ip.toss.pop(),n=ip.toss.pop();ip.toss.push(c>=0?n>>c:n<<(-c));}, // R shift right
+      83:ip=>{const n=ip.toss.pop();if(n<0){this._reflect(ip);return}                 // S sum
+        let s=0;for(let i=0;i<n;i++)s+=ip.toss.pop();ip.toss.push(s|0);},
+      84:ip=>{ip.toss.push(ip.toss.pop()*10);},                                        // T *10
+      85:ip=>{const n=ip.toss.pop()>>>0;this.output+=n+' ';},                          // U unsigned print
+      88:ip=>{const n=ip.toss.pop();if(n<=0){this._reflect(ip);return}                // X max
+        let m=ip.toss.pop();for(let i=1;i<n;i++){const v=ip.toss.pop();if(v>m)m=v;}ip.toss.push(m);},
+      90:ip=>{ip.toss.push(-ip.toss.pop());},                                           // Z negate
+    });
+
+    // STCK 0x5354434b — Stack manipulation
+    libs.set(0x5354434b,{
+      66:ip=>{const n=ip.toss.pop(),v=ip.toss.pop(),d=ip.toss.d;                      // B bury
+        if(n>=0){if(n>d.length){this._reflect(ip);return}d.splice(d.length-n,0,v);}
+        else{for(let i=0;i<-n;i++)d.push(0);d.push(v);}},
+      67:ip=>{ip.toss.push(ip.toss.d.length);},                                        // C count
+      68:ip=>{const n=ip.toss.pop(),d=ip.toss.d,orig=d.slice();                       // D dup top n
+        for(let i=0;i<n;i++)d.push(orig[orig.length-n+i]??0);},
+      78:ip=>{const n=ip.toss.pop(),d=ip.toss.d;                                      // N reverse n
+        const seg=d.splice(d.length-n).reverse();seg.forEach(v=>d.push(v));},
+      82:ip=>{ip.toss.d.reverse();},                                                    // R reverse all
+      83:ip=>{const d=ip.toss.d;if(d.length<2)return;                                 // S dup second
+        const b=d[d.length-1],a=d[d.length-2];d.splice(d.length-1,0,a);},
+      84:ip=>{const d=ip.toss.d;if(d.length<3)return;                                 // T swap 2nd+3rd
+        const tmp=d[d.length-2];d[d.length-2]=d[d.length-3];d[d.length-3]=tmp;},
+      85:ip=>{const d=ip.toss.d,n=ip.toss.pop();let dropped=0;                        // U drop until n
+        while(d.length&&d[d.length-1]!==n){d.pop();dropped++;}
+        if(!d.length){this._reflect(ip);return}ip.toss.push(dropped);},
+    });
+
+    // STRN 0x5354524E — String functions
+    libs.set(0x5354524E,{
+      65:ip=>{const a=popStr(ip),b=popStr(ip);pushStr(ip,a+b);},                      // A append
+      67:ip=>{const a=popStr(ip),b=popStr(ip);ip.toss.push(a<b?-1:a>b?1:0);},        // C compare
+      68:ip=>{this.output+=popStr(ip);},                                                // D display
+      70:ip=>{const hay=popStr(ip),needle=popStr(ip);                                  // F find (top=haystack, second=needle)
+        const i=hay.indexOf(needle);
+        if(i<0){ip.toss.push(0);return;}pushStr(ip,hay.slice(i));},
+      71:ip=>{const v=this._popCoords(ip);let s='',x=v.x+ip.sx,y=v.y+ip.sy,z=v.z+ip.sz,ch,lim=0;
+        while((ch=this.space.get(x,y,z))!==0&&lim++<65536){s+=String.fromCharCode(ch);x++;}pushStr(ip,s);},
+      73:ip=>{pushStr(ip,this._readLine());},                                           // I input
+      76:ip=>{const n=ip.toss.pop(),s=popStr(ip);pushStr(ip,s.slice(0,Math.max(0,n)));}, // L left n
+      77:ip=>{const n=ip.toss.pop(),start=ip.toss.pop(),s=popStr(ip);                 // M mid
+        if(start<0||start>s.length){this._reflect(ip);return}
+        pushStr(ip,s.slice(start,start+Math.max(0,n)));},
+      78:ip=>{const s=popStr(ip);pushStr(ip,s);ip.toss.push(s.length);},              // N length
+      80:ip=>{const v=this._popCoords(ip),s=popStr(ip);                               // P: consume string, write to space
+        const ox=v.x+ip.sx,oy=v.y+ip.sy,oz=v.z+ip.sz;
+        for(let i=0;i<s.length;i++)this.space.set(ox+i,oy,oz,s.charCodeAt(i));
+        this.space.set(ox+s.length,oy,oz,0);},
+      82:ip=>{const n=ip.toss.pop(),s=popStr(ip);pushStr(ip,s.slice(Math.max(0,s.length-n)));}, // R right n
+      83:ip=>{pushStr(ip,''+ip.toss.pop());},                                           // S number to string
+      86:ip=>{const s=popStr(ip);ip.toss.push(parseInt(s,10)||0);},                   // V value from string
+    });
+
+    // TIME 0x54494D45 — Time functions
+    {
+      let _timeGMT=false;
+      const _d=()=>_timeGMT?{
+        D:()=>new Date().getUTCDate(),F:()=>{const n=new Date();return Math.floor((n-new Date(n.getUTCFullYear(),0,0))/864e5)-1;},
+        H:()=>new Date().getUTCHours(),M:()=>new Date().getUTCMinutes(),
+        O:()=>new Date().getUTCMonth()+1,S:()=>new Date().getUTCSeconds(),
+        W:()=>new Date().getUTCDay()||7,Y:()=>new Date().getUTCFullYear(),
+      }:{
+        D:()=>new Date().getDate(),F:()=>{const n=new Date();return Math.floor((n-new Date(n.getFullYear(),0,0))/864e5)-1;},
+        H:()=>new Date().getHours(),M:()=>new Date().getMinutes(),
+        O:()=>new Date().getMonth()+1,S:()=>new Date().getSeconds(),
+        W:()=>new Date().getDay()||7,Y:()=>new Date().getFullYear(),
+      };
+      libs.set(0x54494D45,{
+        68:ip=>{ip.toss.push(_d().D());},   // D day of month
+        70:ip=>{ip.toss.push(_d().F());},   // F day of year
+        71:ip=>{_timeGMT=true;},            // G set GMT
+        72:ip=>{ip.toss.push(_d().H());},   // H hours
+        76:ip=>{_timeGMT=false;},           // L set local
+        77:ip=>{ip.toss.push(_d().M());},   // M minutes
+        79:ip=>{ip.toss.push(_d().O());},   // O month
+        83:ip=>{ip.toss.push(_d().S());},   // S seconds
+        87:ip=>{ip.toss.push(_d().W());},   // W day of week (1=Sun)
+        89:ip=>{ip.toss.push(_d().Y());},   // Y year
+      });
+    }
+
+    // DATE 0x44415445 — Date arithmetic
+    {
+      // Proleptic Gregorian, historical year numbering (no year 0: -1=1BC)
+      // Convert to astronomical before JD math, back after
+      const toJD=(y,m,d)=>{const ay=y<0?y+1:y;const a=Math.floor((14-m)/12),yr=ay+4800-a,mo=m+12*a-3;return d+Math.floor((153*mo+2)/5)+365*yr+Math.floor(yr/4)-Math.floor(yr/100)+Math.floor(yr/400)-32045;};
+      const fromJD=jd=>{const a=jd+32044,b=Math.floor((4*a+3)/146097),c=a-Math.floor(146097*b/4);const dd=Math.floor((4*c+3)/1461),e=c-Math.floor(1461*dd/4),m=Math.floor((5*e+2)/153);let y=100*b+dd-4800+Math.floor(m/10);if(y<=0)y--;return{y,m:m+3-12*Math.floor(m/10),d:e-Math.floor((153*m+2)/5)+1};};
+      // Leap year check using astronomical year
+      const isLeap=y=>{const ay=y<0?y+1:y;return ay%4===0&&(ay%100!==0||ay%400===0);};
+      const daysInMonth=(y,m)=>{if(m<1||m>12)return 0;return[0,31,isLeap(y)?29:28,31,30,31,30,31,31,30,31,30,31][m];};
+      const validDate=(y,m,d)=>y!==0&&m>=1&&m<=12&&d>=1&&d<=daysInMonth(y,m);
+      libs.set(0x44415445,{
+        65:ip=>{const days=ip.toss.pop(),d=ip.toss.pop(),m=ip.toss.pop(),y=ip.toss.pop();
+          const r=fromJD(toJD(y,m,d)+days);ip.toss.push(r.y);ip.toss.push(r.m);ip.toss.push(r.d);},
+        67:ip=>{const r=fromJD(ip.toss.pop());ip.toss.push(r.y);ip.toss.push(r.m);ip.toss.push(r.d);},
+        68:ip=>{const d1=ip.toss.pop(),m1=ip.toss.pop(),y1=ip.toss.pop(),d2=ip.toss.pop(),m2=ip.toss.pop(),y2=ip.toss.pop();ip.toss.push(toJD(y2,m2,d2)-toJD(y1,m1,d1));},
+        74:ip=>{const d=ip.toss.pop(),m=ip.toss.pop(),y=ip.toss.pop();if(!validDate(y,m,d)){this._reflect(ip);return}ip.toss.push(toJD(y,m,d));},
+        84:ip=>{const doy=ip.toss.pop(),y=ip.toss.pop();if(y===0){this._reflect(ip);return}const jan1=toJD(y,1,1),maxDoy=toJD(y,12,31)-jan1+1;if(doy<1||doy>maxDoy){this._reflect(ip);return}const r=fromJD(jan1+doy);ip.toss.push(r.y);ip.toss.push(r.m);ip.toss.push(r.d);},
+        87:ip=>{const d=ip.toss.pop(),m=ip.toss.pop(),y=ip.toss.pop();ip.toss.push(toJD(y,m,d)%7);},
+        89:ip=>{const d=ip.toss.pop(),m=ip.toss.pop(),y=ip.toss.pop();if(!validDate(y,m,d)){this._reflect(ip);return}ip.toss.push(toJD(y,m,d)-toJD(y,1,1));},
+      });
+    }
+
+
+
+    // PAWS 0x50415753 — millisecond IP pause
+    libs.set(0x50415753,{
+      81:ip=>{                                                          // Q: zero delta for N ms, then restore
+        const n=ip.toss.pop();
+        const dx=ip.dx,dy=ip.dy,dz=ip.dz;
+        ip.dx=0;ip.dy=0;ip.dz=0;    // zero actual delta
+        setTimeout(()=>{                                                 // restore only active dims
+          ip.dx=dx;
+          if(this.I.dims>=2)ip.dy=dy;
+          if(this.I.dims>=3)ip.dz=dz;
+        },Math.max(0,n));
+        ip.x+=dx;ip.y+=dy;ip.z+=dz; // manually advance using saved delta
+        ip._skipAdvance=true;        // suppress post-execute advance
+      },
+    });
+    // TURT 0x54555254 — Turtle graphics
+    {
+      let tx=0,ty=0,th=0; // position, heading (degrees, 0=east, CCW)
+      let tpen=true,tcolor='#ffffff',twidth=1;
+      const CX=250,CY=200; // canvas center
+      const d2r=d=>d*Math.PI/180;
+      const tc=()=>{const c=document.getElementById('turtCanvas');return c?c.getContext('2d'):null;};
+      const statusUpdate=()=>{
+        const ep=document.getElementById('turtPos');if(ep)ep.textContent=`${tx|0}, ${ty|0}`;
+        const eh=document.getElementById('turtHeading');if(eh)eh.textContent=`${((th%360)+360)%360|0}`;
+        const en=document.getElementById('turtPen');if(en){en.textContent=tpen?'down':'up';en.style.color=tpen?'var(--in-color)':'var(--text-muted)';}
+      };
+      const move=(dist,draw)=>{
+        const ctx=tc();
+        const nx=tx+dist*Math.cos(d2r(th));
+        const ny=ty-dist*Math.sin(d2r(th)); // canvas Y flipped
+        if(draw&&tpen&&ctx){
+          ctx.strokeStyle=tcolor;ctx.lineWidth=twidth;ctx.lineCap='round';
+          ctx.beginPath();ctx.moveTo(CX+tx,CY+ty);ctx.lineTo(CX+nx,CY+ny);ctx.stroke();
+        }
+        tx=nx;ty=ny;statusUpdate();
+      };
+      libs.set(0x54555254,{
+        70:ip=>{move(ip.toss.pop(),true);},                           // F: forward
+        66:ip=>{move(-ip.toss.pop(),true);},                          // B: back
+        76:ip=>{th+=ip.toss.pop();statusUpdate();},                   // L: turn left
+        82:ip=>{th-=ip.toss.pop();statusUpdate();},                   // R: turn right
+        72:ip=>{th=ip.toss.pop();statusUpdate();},                    // H: set heading
+        80:ip=>{tpen=ip.toss.pop()!==0;statusUpdate();},             // P: pen up/down
+        67:ip=>{const v=ip.toss.pop();tcolor='#'+v.toString(16).padStart(6,'0');}, // C: color (0xRRGGBB)
+        87:ip=>{twidth=Math.max(1,ip.toss.pop());},                   // W: pen width
+        78:ip=>{ty=ip.toss.pop();tx=ip.toss.pop();statusUpdate();},  // N: teleport (pop y,x)
+        68:ip=>{                                                        // D: show/hide display
+          const vis=ip.toss.pop()!==0;
+          const el=document.getElementById('turtPanel');
+          if(el){if(vis)el.classList.add('open');else el.classList.remove('open');}
+        },
+        69:ip=>{ip.toss.push(tpen?1:0);},                            // E: query pen
+        65:ip=>{ip.toss.push(((th%360)+360)%360|0);},               // A: query angle
+        81:ip=>{ip.toss.push(ty|0);ip.toss.push(tx|0);},            // Q: query pos (push y,x)
+        85:ip=>{ip.toss.push(0);ip.toss.push(0);ip.toss.push(0);ip.toss.push(0);}, // U: bounds (stub)
+        73:ip=>{},                                                     // I: print (no-op)
+        84:ip=>{this._reflect(ip);},                                  // T: multi-turtle (unsupported)
+        88:ip=>{                                                        // X: clear canvas (extension)
+          const ctx=tc();if(ctx)ctx.clearRect(0,0,ctx.canvas.width,ctx.canvas.height);
+          tx=0;ty=0;th=0;tpen=true;tcolor='#ffffff';twidth=1;statusUpdate();
+        },
+      });
+    }
+
+    // MUSE 0x4D555345 — Web Audio sound
+    {
+      let _ac=null,_gain=null,_osc=null,_vol=0.3,_wave='sine';
+      const ac=()=>{
+        if(!_ac){
+          _ac=new(window.AudioContext||window.webkitAudioContext)();
+          _gain=_ac.createGain();_gain.gain.value=_vol;_gain.connect(_ac.destination);
+        }
+        return _ac;
+      };
+      const stop=()=>{if(_osc){try{_osc.stop();}catch(e){}}_osc=null;};
+      window._museStop=stop;
+      const play=(freq,dur)=>{
+        const a=ac();stop();
+        const o=a.createOscillator();o.type=_wave;
+        o.frequency.value=Math.max(1,freq);o.connect(_gain);o.start();_osc=o;
+        if(dur>0)setTimeout(()=>{if(_osc===o)stop();},dur);
+      };
+      libs.set(0x4D555345,{
+        78:ip=>{const dur=ip.toss.pop()*10,freq=ip.toss.pop();play(freq,dur);}, // N: note (pop dur-cs, freq)
+        84:ip=>{play(ip.toss.pop(),0);},                                          // T: tone on (pop freq)
+        83:ip=>{stop();},                                                          // S: stop
+        86:ip=>{_vol=ip.toss.pop()/100;if(_gain)_gain.gain.value=_vol;},         // V: volume 0-100
+        87:ip=>{const t=['sine','square','sawtooth','triangle'];_wave=t[ip.toss.pop()%4]||'sine';}, // W: waveform 0-3
+        66:ip=>{play(440,200);},                                                   // B: beep (440hz, 200ms)
+        67:ip=>{const f=ip.toss.pop();play(f,ip.toss.pop()*10);},                // C: chord placeholder (same as N reversed)
+        80:ip=>{                                                                    // P: play note by MIDI number
+          const dur=ip.toss.pop()*10,midi=ip.toss.pop();
+          play(440*Math.pow(2,(midi-69)/12),dur);
+        },
+      });
+    }
+    {const refc=[];libs.set(0x52454643,{
+      82:ip=>{const v=this._popCoords(ip);refc.push(v);ip.toss.push(refc.length-1);},
+      68:ip=>{const id=ip.toss.pop();if(!refc[id]){this._reflect(ip);return}const v=refc[id];ip.toss.push(v.x);ip.toss.push(v.y);if(this.I.dims>=3)ip.toss.push(v.z);}
+    });}
+    return libs;
+
+  }
   run(code,ip){
     const I=this.I,S=I.space,t=ip.toss;
     // Control chars: no-op per spec
@@ -1174,6 +1475,7 @@ class Interpreter{
     this.pgFlash=this.pgFlash.filter(f=>{f.ttl--;return f.ttl>0;});
     for(const ip of this.ips){
       if(!ip.alive)continue;
+
       const c=this.space.get(ip.x,ip.y,ip.z);
       // Heatmap
       const hk=`${ip.x}|${ip.y}|${ip.z}`;
@@ -1238,7 +1540,7 @@ class Interpreter{
         }
       }
       if(ip.alive){
-        this._advance(ip);
+        if(ip._skipAdvance){ip._skipAdvance=false;}else{this._advance(ip);}
         if(ip._fork){this._advance(ip._fork);next.push(ip._fork);ip._fork=null;}
         next.push(ip);
       }else this.deadIps.push(ip);
@@ -1255,6 +1557,9 @@ class Interpreter{
   get inputPreview(){return this.inputBuf.slice(this.inputPos);}
 }
 
+/* ═══════════════════════════════════════════════════════════
+   THEMES
+   ═══════════════════════════════════════════════════════════ */
 
 // ── Theme definitions ────────────────────────────────────
 
@@ -2299,12 +2604,6 @@ function pasteCharAtCursor(code){
 }
 
 
-// ── UI: render functions · panels · find · trace · autosave ──
-// Requires: app-state.js, grid.js, themes.js
-
-/* ═══════════════════════════════════════════════════════════
-   INTERPRETER CONTROL
-   ═══════════════════════════════════════════════════════════ */
 function ensureInterp(){
   if(interp&&!interp.halted)return interp;
   if(!runReset&&interp){interp.ips=[new IP()];interp.deadIps=[];interp.tick=0;interp.halted=false;interp.output='';interp.exec=new InstructionExecutor(interp);}
@@ -2314,7 +2613,7 @@ function ensureInterp(){
   interp.onHalt=()=>{stopInterval();execMode='idle';refresh();};
   appMode='run';document.getElementById('outpre').textContent='';_lastOutputLen=0;return interp;
 }
-function stopInterval(){if(itvId){clearInterval(itvId);cancelAnimationFrame(itvId);itvId=null;}}
+function stopInterval(){if(itvId){clearInterval(itvId);cancelAnimationFrame(itvId);itvId=null;}if(window._museStop)window._museStop();}
 function doStep(){ensureInterp();if(interp.paused)interp.paused=false;interp.step();refresh();}
 function doWalk(){
   if(execMode==='walking'){stopInterval();execMode='idle';refresh();return;}
@@ -2539,13 +2838,34 @@ function downloadText(text,fn){const a=document.createElement('a');a.href=URL.cr
 const CTRL_NAMES=['NUL','SOH','STX','ETX','EOT','ENQ','ACK','BEL','BS','HT','LF','VT','FF','CR','SO','SI','DLE','DC1','DC2','DC3','DC4','NAK','SYN','ETB','CAN','EM','SUB','ESC','FS','GS','RS','US'];
 function buildAsciiPanel(){
   const cont=document.getElementById('asciicontent');
-  let h='<div style="font-size:0.78em;color:var(--text-dim);letter-spacing:1px;text-transform:uppercase;margin-bottom:5px">Control 0–31, 127 — click ⬇ to paste</div><div class="ctrl-grid">';
-  for(let i=1;i<=31;i++)h+=`<div class="ctrl-cell"><div class="ctrl-info"><div class="ctrl-dec">${i} / 0x${i.toString(16).padStart(2,'0')}</div><div class="ctrl-name">${CTRL_NAMES[i]}</div></div><button class="small" onclick="pasteCharAtCursor(${i})">⬇</button></div>`;
-  h+=`<div class="ctrl-cell"><div class="ctrl-info"><div class="ctrl-dec">127 / 0x7F</div><div class="ctrl-name">DEL</div></div><button class="small" onclick="pasteCharAtCursor(127)">⬇</button></div></div>`;
+  const inp='<div style="margin-bottom:8px;display:flex;gap:4px;align-items:center">'+
+    '<span style="font-size:0.78em;color:var(--text-dim)">Value:</span>'+
+    '<input id="asciiNumIn" type="number" min="0" max="2147483647" placeholder="0 to 2147483647" style="flex:1;background:var(--input-bg);border:1px solid var(--border);color:var(--text);padding:2px 5px;border-radius:var(--btn-radius,3px);font-size:0.78em;outline:none">'+
+    '<span id="asciiNumPreview" style="font-size:0.78em;color:var(--text-muted);min-width:2.5em;text-align:center"></span>'+
+    '<button class="small" id="asciiNumPaste">⬇ Paste</button>'+
+    '</div>';
+  let h=inp;
+  h+='<div style="font-size:0.78em;color:var(--text-dim);letter-spacing:1px;text-transform:uppercase;margin-bottom:5px">Control 0–31, 127 — click ⬇ to paste</div><div class="ctrl-grid">';
+  h+='<div class="ctrl-cell"><div class="ctrl-info"><div class="ctrl-dec">0 / 0x00</div><div class="ctrl-name">NUL</div></div><button class="small" onclick="pasteCharAtCursor(0)">⬇</button></div>';
+  for(let i=1;i<=31;i++)h+='<div class="ctrl-cell"><div class="ctrl-info"><div class="ctrl-dec">'+i+' / 0x'+i.toString(16).padStart(2,'0')+'</div><div class="ctrl-name">'+CTRL_NAMES[i]+'</div></div><button class="small" onclick="pasteCharAtCursor('+i+')">⬇</button></div>';
+  h+='<div class="ctrl-cell"><div class="ctrl-info"><div class="ctrl-dec">127 / 0x7F</div><div class="ctrl-name">DEL</div></div><button class="small" onclick="pasteCharAtCursor(127)">⬇</button></div></div>';
   h+='<div style="font-size:0.78em;color:var(--text-dim);letter-spacing:1px;text-transform:uppercase;margin:8px 0 5px">Printable 32–126 — click to paste</div><div class="ascii-grid">';
-  for(let i=32;i<=126;i++){const ch=i===32?'SP':escHtml(String.fromCharCode(i));h+=`<div class="ascii-cell printable" onclick="pasteCharAtCursor(${i})" title="${i}"><span class="acode">${i}</span><span class="achar">${ch}</span></div>`;}
+  for(let i=32;i<=126;i++){const ch=i===32?'SP':escHtml(String.fromCharCode(i));h+='<div class="ascii-cell printable" onclick="pasteCharAtCursor('+i+')" title="'+i+'"><span class="acode">'+i+'</span><span class="achar">'+ch+'</span></div>';}
   h+='</div>';
   cont.innerHTML=h;
+  document.getElementById('asciiNumIn').addEventListener('input',function(){
+    const v=parseInt(this.value);
+    const el=document.getElementById('asciiNumPreview');
+    if(!isNaN(v)&&v>=32&&v<127)el.textContent=String.fromCharCode(v);
+    else if(!isNaN(v))el.textContent='#'+v.toString(16).padStart(2,'0').toUpperCase();
+    else el.textContent='';
+  });
+  document.getElementById('asciiNumIn').addEventListener('keydown',function(e){
+    if(e.key==='Enter')pasteCharAtCursor(parseInt(this.value)||0);
+  });
+  document.getElementById('asciiNumPaste').addEventListener('click',function(){
+    pasteCharAtCursor(parseInt(document.getElementById('asciiNumIn').value)||0);
+  });
 }
 
 /* ═══════════════════════════════════════════════════════════
@@ -2841,7 +3161,6 @@ document.getElementById('chkTrace').onchange=e=>{
   if(interp)interp.traceGlobal=traceGlobal;
 };
 
-
 /* ═══ TRACE VIEWER ═══ */
 function toggleIpTrace(ipId){
   if(!interp)return;
@@ -2985,11 +3304,25 @@ document.addEventListener('mousedown',e=>{
 }
 document.getElementById('btnClearOut').onclick=()=>{if(interp)interp.output='';_lastOutputLen=0;document.getElementById('outpre').textContent='';};
 document.getElementById('btnCopyOut').onclick=()=>{const txt=document.getElementById('outpre').textContent;navigator.clipboard.writeText(txt).catch(()=>{const ta=document.createElement('textarea');ta.value=txt;document.body.appendChild(ta);ta.select();document.execCommand('copy');document.body.removeChild(ta);});};
-// Ctrl/Cmd+Enter sends mid-run; plain Enter is a newline in the textarea
-// Update buffer preview as user types (only matters when idle)
+// Input is a plain textarea — no Send/Clear handlers needed
 document.getElementById('optCellSize').oninput=e=>{cellSize=+e.target.value;document.getElementById('optCellSizeLabel').textContent=cellSize;resizeCanvas();};
 document.getElementById('optUIScale').oninput=e=>{const pct=+e.target.value;document.getElementById('optUIScaleLabel').textContent=pct+'%';applyUIScale(pct);};
 
+
+// ── TURT panel controls ──
+document.getElementById('btnTurtClose').onclick=()=>document.getElementById('turtPanel').classList.remove('open');
+document.getElementById('btnTurtClear').onclick=()=>{
+  const ctx=document.getElementById('turtCanvas').getContext('2d');
+  ctx.clearRect(0,0,500,400);
+};
+// Make TURT panel draggable
+{
+  const hdr=document.getElementById('turtHdr');const tv=document.getElementById('turtPanel');
+  let drag=false,ox=0,oy=0,ex=0,ey=0;
+  hdr.addEventListener('mousedown',e=>{if(e.button!==0)return;drag=true;const r=tv.getBoundingClientRect();ex=r.left;ey=r.top;ox=e.clientX;oy=e.clientY;});
+  document.addEventListener('mousemove',e=>{if(!drag)return;tv.style.left=(ex+(e.clientX-ox))+'px';tv.style.top=(ey+(e.clientY-oy))+'px';tv.style.right='auto';});
+  document.addEventListener('mouseup',()=>drag=false);
+}
 
 /* ═══════════════════════════════════════════════════════════
    AUTOSAVE  (localStorage)
@@ -3153,5 +3486,6 @@ resizeCanvas();
 refresh();
 
 </script>
+
 </body>
 </html>

@@ -1,5 +1,7 @@
-// ── FungeSpace · Stack · IP ──────────────────────────────
 'use strict';
+/* ═══════════════════════════════════════════════════════════
+   FUNGE SPACE
+   ═══════════════════════════════════════════════════════════ */
 class FungeSpace{
   constructor(){this.data=new Map();this._b=null;}
   _k(x,y,z){return z===0?`${x|0}|${y|0}`:`${x|0}|${y|0}|${z|0}`}
@@ -22,7 +24,7 @@ class FungeSpace{
     if(this._b)return this._b;
     if(!this.data.size)return{x0:0,x1:0,y0:0,y1:0,z0:0,z1:0};
     let x0=2e9,x1=-2e9,y0=2e9,y1=-2e9,z0=2e9,z1=-2e9;
-    for(const k of this.data.keys()){const[x,y,z]=k.split('|').map(Number);if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;if(z<z0)z0=z;if(z>z1)z1=z;}
+    for(const k of this.data.keys()){const p=k.split('|').map(Number);const x=p[0],y=p[1],z=p[2]??0;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;if(z<z0)z0=z;if(z>z1)z1=z;}
     return this._b={x0,x1,y0,y1,z0,z1};
   }
   load(src,dims=3){

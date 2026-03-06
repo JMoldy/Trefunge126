@@ -1,9 +1,3 @@
-// ── UI: render functions · panels · find · trace · autosave ──
-// Requires: app-state.js, grid.js, themes.js
-
-/* ═══════════════════════════════════════════════════════════
-   INTERPRETER CONTROL
-   ═══════════════════════════════════════════════════════════ */
 function ensureInterp(){
   if(interp&&!interp.halted)return interp;
   if(!runReset&&interp){interp.ips=[new IP()];interp.deadIps=[];interp.tick=0;interp.halted=false;interp.output='';interp.exec=new InstructionExecutor(interp);}
@@ -13,7 +7,7 @@ function ensureInterp(){
   interp.onHalt=()=>{stopInterval();execMode='idle';refresh();};
   appMode='run';document.getElementById('outpre').textContent='';_lastOutputLen=0;return interp;
 }
-function stopInterval(){if(itvId){clearInterval(itvId);cancelAnimationFrame(itvId);itvId=null;}}
+function stopInterval(){if(itvId){clearInterval(itvId);cancelAnimationFrame(itvId);itvId=null;}if(window._museStop)window._museStop();}
 function doStep(){ensureInterp();if(interp.paused)interp.paused=false;interp.step();refresh();}
 function doWalk(){
   if(execMode==='walking'){stopInterval();execMode='idle';refresh();return;}
@@ -238,13 +232,34 @@ function downloadText(text,fn){const a=document.createElement('a');a.href=URL.cr
 const CTRL_NAMES=['NUL','SOH','STX','ETX','EOT','ENQ','ACK','BEL','BS','HT','LF','VT','FF','CR','SO','SI','DLE','DC1','DC2','DC3','DC4','NAK','SYN','ETB','CAN','EM','SUB','ESC','FS','GS','RS','US'];
 function buildAsciiPanel(){
   const cont=document.getElementById('asciicontent');
-  let h='<div style="font-size:0.78em;color:var(--text-dim);letter-spacing:1px;text-transform:uppercase;margin-bottom:5px">Control 0–31, 127 — click ⬇ to paste</div><div class="ctrl-grid">';
-  for(let i=1;i<=31;i++)h+=`<div class="ctrl-cell"><div class="ctrl-info"><div class="ctrl-dec">${i} / 0x${i.toString(16).padStart(2,'0')}</div><div class="ctrl-name">${CTRL_NAMES[i]}</div></div><button class="small" onclick="pasteCharAtCursor(${i})">⬇</button></div>`;
-  h+=`<div class="ctrl-cell"><div class="ctrl-info"><div class="ctrl-dec">127 / 0x7F</div><div class="ctrl-name">DEL</div></div><button class="small" onclick="pasteCharAtCursor(127)">⬇</button></div></div>`;
+  const inp='<div style="margin-bottom:8px;display:flex;gap:4px;align-items:center">'+
+    '<span style="font-size:0.78em;color:var(--text-dim)">Value:</span>'+
+    '<input id="asciiNumIn" type="number" min="0" max="2147483647" placeholder="0 to 2147483647" style="flex:1;background:var(--input-bg);border:1px solid var(--border);color:var(--text);padding:2px 5px;border-radius:var(--btn-radius,3px);font-size:0.78em;outline:none">'+
+    '<span id="asciiNumPreview" style="font-size:0.78em;color:var(--text-muted);min-width:2.5em;text-align:center"></span>'+
+    '<button class="small" id="asciiNumPaste">⬇ Paste</button>'+
+    '</div>';
+  let h=inp;
+  h+='<div style="font-size:0.78em;color:var(--text-dim);letter-spacing:1px;text-transform:uppercase;margin-bottom:5px">Control 0–31, 127 — click ⬇ to paste</div><div class="ctrl-grid">';
+  h+='<div class="ctrl-cell"><div class="ctrl-info"><div class="ctrl-dec">0 / 0x00</div><div class="ctrl-name">NUL</div></div><button class="small" onclick="pasteCharAtCursor(0)">⬇</button></div>';
+  for(let i=1;i<=31;i++)h+='<div class="ctrl-cell"><div class="ctrl-info"><div class="ctrl-dec">'+i+' / 0x'+i.toString(16).padStart(2,'0')+'</div><div class="ctrl-name">'+CTRL_NAMES[i]+'</div></div><button class="small" onclick="pasteCharAtCursor('+i+')">⬇</button></div>';
+  h+='<div class="ctrl-cell"><div class="ctrl-info"><div class="ctrl-dec">127 / 0x7F</div><div class="ctrl-name">DEL</div></div><button class="small" onclick="pasteCharAtCursor(127)">⬇</button></div></div>';
   h+='<div style="font-size:0.78em;color:var(--text-dim);letter-spacing:1px;text-transform:uppercase;margin:8px 0 5px">Printable 32–126 — click to paste</div><div class="ascii-grid">';
-  for(let i=32;i<=126;i++){const ch=i===32?'SP':escHtml(String.fromCharCode(i));h+=`<div class="ascii-cell printable" onclick="pasteCharAtCursor(${i})" title="${i}"><span class="acode">${i}</span><span class="achar">${ch}</span></div>`;}
+  for(let i=32;i<=126;i++){const ch=i===32?'SP':escHtml(String.fromCharCode(i));h+='<div class="ascii-cell printable" onclick="pasteCharAtCursor('+i+')" title="'+i+'"><span class="acode">'+i+'</span><span class="achar">'+ch+'</span></div>';}
   h+='</div>';
   cont.innerHTML=h;
+  document.getElementById('asciiNumIn').addEventListener('input',function(){
+    const v=parseInt(this.value);
+    const el=document.getElementById('asciiNumPreview');
+    if(!isNaN(v)&&v>=32&&v<127)el.textContent=String.fromCharCode(v);
+    else if(!isNaN(v))el.textContent='#'+v.toString(16).padStart(2,'0').toUpperCase();
+    else el.textContent='';
+  });
+  document.getElementById('asciiNumIn').addEventListener('keydown',function(e){
+    if(e.key==='Enter')pasteCharAtCursor(parseInt(this.value)||0);
+  });
+  document.getElementById('asciiNumPaste').addEventListener('click',function(){
+    pasteCharAtCursor(parseInt(document.getElementById('asciiNumIn').value)||0);
+  });
 }
 
 /* ═══════════════════════════════════════════════════════════
@@ -539,4 +554,3 @@ document.getElementById('chkTrace').onchange=e=>{
   traceGlobal=e.target.checked;
   if(interp)interp.traceGlobal=traceGlobal;
 };
-

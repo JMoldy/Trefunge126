@@ -141,9 +141,7 @@ document.addEventListener('mousedown',e=>{
 }
 document.getElementById('btnClearOut').onclick=()=>{if(interp)interp.output='';_lastOutputLen=0;document.getElementById('outpre').textContent='';};
 document.getElementById('btnCopyOut').onclick=()=>{const txt=document.getElementById('outpre').textContent;navigator.clipboard.writeText(txt).catch(()=>{const ta=document.createElement('textarea');ta.value=txt;document.body.appendChild(ta);ta.select();document.execCommand('copy');document.body.removeChild(ta);});};
-document.getElementById('btnClearIn').onclick=()=>{if(interp)interp.clearInput();refresh();};
-document.getElementById('btnSend').onclick=()=>{const v=document.getElementById('inline').value;if(interp){interp.feedInput(v);document.getElementById('inline').value='';refresh();}};
-document.getElementById('inline').addEventListener('keydown',e=>{if(e.key==='Enter')document.getElementById('btnSend').click();});
+// Input is a plain textarea — no Send/Clear handlers needed
 document.getElementById('optCellSize').oninput=e=>{cellSize=+e.target.value;document.getElementById('optCellSizeLabel').textContent=cellSize;resizeCanvas();};
 document.getElementById('optUIScale').oninput=e=>{const pct=+e.target.value;document.getElementById('optUIScaleLabel').textContent=pct+'%';applyUIScale(pct);};
 
