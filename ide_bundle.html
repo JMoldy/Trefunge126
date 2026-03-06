@@ -301,7 +301,11 @@ canvas.bpcanvas{display:block;margin:3px 0;border:1px solid var(--border);max-he
     <div id="gridcol">
       <div id="programtabbar"></div>
       <div id="gridnav">
-        <span class="label">Z</span>
+        <button id="btnViewXY" class="small active" title="View XY plane (scroll Z)">XY</button>
+        <button id="btnViewXZ" class="small" title="View XZ plane (scroll Y)">XZ</button>
+        <button id="btnViewYZ" class="small" title="View YZ plane (scroll X)">YZ</button>
+        <div class="sep" style="height:14px"></div>
+        <span class="label" id="scrollAxisLabel">Z</span>
         <button id="btnZm" class="small">◀</button>
         <span id="vzlabel" style="width:22px;text-align:center;color:var(--text-dim)">0</span>
         <button id="btnZp" class="small">▶</button>
@@ -2029,6 +2033,7 @@ function renderTabBar(){
   const add=document.createElement('button');add.className='ptab-add';add.textContent='+';add.title='New program tab';
   add.onclick=newTab;bar.appendChild(add);
 }
+let viewMode='xy'; // 'xy','xz','yz'
 let showFlowGhost=false;
 let showHotpath=false;
 let hotpathIpColor=false;
@@ -2167,6 +2172,7 @@ const STATE = {
   get blueprints(){ return blueprints; },
   get fungeDims(){ return fungeDims; }, set fungeDims(v){ fungeDims=v; },
   get negSpace(){ return negSpace; }, set negSpace(v){ negSpace=v; },
+  get viewMode(){ return viewMode; }, set viewMode(v){ viewMode=v; },
   get showFlowGhost(){ return showFlowGhost; }, set showFlowGhost(v){ showFlowGhost=v; },
   get showHotpath(){ return showHotpath; }, set showHotpath(v){ showHotpath=v; },
   get hotpathIpColor(){ return hotpathIpColor; }, set hotpathIpColor(v){ hotpathIpColor=v; },
@@ -2223,12 +2229,12 @@ function drawGrid(){
   const rulerFs=Math.max(7,Math.round(CELL*0.45));
   const cellFs=Math.max(8,Math.round(CELL*0.58));
   ctx.font=`${rulerFs}px monospace`;
-  for(let c=0;c<cols;c++){const wx=vx+c;if(wx%5===0){ctx.fillStyle=wx%10===0?TC.rulerMaj:TC.rulerMin;ctx.textAlign='center';ctx.fillText(String(wx),rW+c*CELL+CELL/2,12);}}
-  for(let r=0;r<rows;r++){const wy=vy+r;if(wy%5===0){ctx.fillStyle=wy%10===0?TC.rulerMaj:TC.rulerMin;ctx.textAlign='right';ctx.fillText(String(wy),rW-3,rH+r*CELL+CELL/2+4);}}
+  for(let c=0;c<cols;c++){const wx=viewCoords(c,0).x; const hx=viewMode==='yz'?viewCoords(c,0).y:wx; if(hx%5===0){ctx.fillStyle=hx%10===0?TC.rulerMaj:TC.rulerMin;ctx.textAlign='center';ctx.fillText(String(hx),rW+c*CELL+CELL/2,12);}}
+  for(let r=0;r<rows;r++){const vc=viewCoords(0,r); const hy=viewMode==='xy'?vc.y:vc.z; if(hy%5===0){ctx.fillStyle=hy%10===0?TC.rulerMaj:TC.rulerMin;ctx.textAlign='right';ctx.fillText(String(hy),rW-3,rH+r*CELL+CELL/2+4);}}
   ctx.font=`${cellFs}px monospace`;ctx.textAlign='center';
   for(let r=0;r<rows;r++){
     for(let c=0;c<cols;c++){
-      const x=vx+c,y=vy+r,z=vz;
+      const {x,y,z}=viewCoords(c,r);
       const ip=ipAt.get(`${x}|${y}|${z}`);
       const code=space.get(x,y,z);
       const isSel=selSet.has(`${x},${y},${z}`);
@@ -2260,7 +2266,7 @@ function drawGrid(){
     const logMax=Math.log1p(maxVisits);
     const allIps=[...interp.ips,...interp.deadIps];
     for(let r=0;r<rows;r++){for(let c=0;c<cols;c++){
-      const x=vx+c,y=vy+r,z=vz;
+      const {x,y,z}=viewCoords(c,r);
       const ipMap=interp.heatmap.get(`${x}|${y}|${z}`);
       if(!ipMap||!ipMap.size)continue;
       const px=rW+c*CELL,py=rH+r*CELL;
@@ -2491,10 +2497,10 @@ function drawGrid(){
 /* canvas input */
 let dragAnchor=null;
 canvas.addEventListener('mousedown',e=>{
-  if(e.button!==0)return;const{cx,cy}=canvasCell(e);if(cx==null)return;
-  if(e.ctrlKey||e.metaKey||e.shiftKey){const k=`${cx},${cy},${vz}`;if(selSet.has(k))selSet.delete(k);else selSet.add(k);refresh();}
+  if(e.button!==0)return;const{cx,cy,cz}=canvasCell(e);if(cx==null)return;
+  if(e.ctrlKey||e.metaKey||e.shiftKey){const k=`${cx},${cy},${cz}`;if(selSet.has(k))selSet.delete(k);else selSet.add(k);refresh();}
   else if(appMode==='edit'){
-    _flushBurst();cursorX=cx;cursorY=cy;cursorZ=vz;dragAnchor={x:cx,y:cy};canvas.focus();
+    _flushBurst();cursorX=cx;cursorY=cy;cursorZ=cz;dragAnchor={x:cx,y:cy,z:cz};canvas.focus();
     // Only scroll to follow cursor if click is in the safe interior (not in the edge-pan border)
     const inBorder=cx<vx+EDGE_PAD||cx>vx+cols-1-EDGE_PAD||cy<vy+EDGE_PAD||cy>vy+rows-1-EDGE_PAD;
     if(!inBorder)followCursor();
@@ -2502,18 +2508,18 @@ canvas.addEventListener('mousedown',e=>{
   }
 });
 canvas.addEventListener('mousemove',e=>{
-  if(!dragAnchor||!(e.buttons&1))return;const{cx,cy}=canvasCell(e);if(cx==null)return;
+  if(!dragAnchor||!(e.buttons&1))return;const{cx,cy,cz}=canvasCell(e);if(cx==null)return;
   const x0=Math.min(dragAnchor.x,cx),x1=Math.max(dragAnchor.x,cx);
   const y0=Math.min(dragAnchor.y,cy),y1=Math.max(dragAnchor.y,cy);
   // Remove only cells from THIS z-level that were in the previous drag, then re-add current rect
-  for(const k of [...selSet])if(k.endsWith(`,${vz}`))selSet.delete(k);
-  for(let cy2=y0;cy2<=y1;cy2++)for(let cx2=x0;cx2<=x1;cx2++)selSet.add(`${cx2},${cy2},${vz}`);
+  for(const k of [...selSet])if(k.endsWith(`,${cz}`))selSet.delete(k);
+  for(let cy2=y0;cy2<=y1;cy2++)for(let cx2=x0;cx2<=x1;cx2++)selSet.add(`${cx2},${cy2},${cz}`);
   refresh();
 });
 canvas.addEventListener('mouseup',()=>dragAnchor=null);
 // Double-click: centre viewport on that cell
 canvas.addEventListener('dblclick',e=>{
-  const{cx,cy}=canvasCell(e);if(cx==null)return;
+  const{cx,cy,cz}=canvasCell(e);if(cx==null)return;
   vx=Math.max(negSpace?-1e9:0,cx-Math.floor(cols/2));
   vy=Math.max(negSpace?-1e9:0,cy-Math.floor(rows/2));
   refresh();
@@ -2521,12 +2527,12 @@ canvas.addEventListener('dblclick',e=>{
 // Tooltip for non-printing characters + flow ghost hover tracking
 const _tt=document.getElementById('celltooltip');
 canvas.addEventListener('mousemove',e=>{
-  const{cx,cy}=canvasCell(e);
+  const{cx,cy,cz}=canvasCell(e);
   if(cx==null){_tt.style.display='none';if(_hoverCell){_hoverCell=null;if(showFlowGhost)drawGrid();}return;}
   // Update hover cell for flow ghost
   if(showFlowGhost&&appMode==='edit'){
     const prev=_hoverCell;
-    _hoverCell={hx:cx,hy:cy};
+    _hoverCell={hx:cx,hy:cy,hz:cz};
     if(!prev||prev.hx!==cx||prev.hy!==cy)drawGrid();
   }
   const S=appMode==='run'&&interp?interp.space:editSpace;
@@ -2590,7 +2596,7 @@ canvas.addEventListener('keydown',e=>{
   if(hw)triggerShake();
   followCursor();refresh();
 });
-function canvasCell(e){const r=canvas.getBoundingClientRect();const mx=(e.clientX-r.left)/uiScale-28,my=(e.clientY-r.top)/uiScale-16;if(mx<0||my<0)return{cx:null,cy:null};return{cx:vx+Math.floor(mx/cellSize),cy:vy+Math.floor(my/cellSize)};}
+function canvasCell(e){const r=canvas.getBoundingClientRect();const mx=(e.clientX-r.left)/uiScale-28,my=(e.clientY-r.top)/uiScale-16;if(mx<0||my<0)return{cx:null,cy:null,cz:null};const col=Math.floor(mx/cellSize),row=Math.floor(my/cellSize);const {x,y,z}=viewCoords(col,row);return{cx:x,cy:y,cz:z};}
 function pasteCharAtCursor(code){
   if(appMode!=='edit')return;
   const x=cursorX!==null?cursorX:vx,y=cursorY!==null?cursorY:vy,z=cursorZ!==null?cursorZ:vz;
@@ -2657,6 +2663,32 @@ function loadFileText(text){
 /* ═══════════════════════════════════════════════════════════
    REFRESH / RENDER
    ═══════════════════════════════════════════════════════════ */
+// ── View mode coordinate helpers ─────────────────────────────
+// Maps screen (col, row) → funge-space (x, y, z)
+function viewCoords(c,r){
+  switch(viewMode){
+    case 'xz': return {x:vx+c, y:vz,   z:vy+r};
+    case 'yz': return {x:vz,   y:vx+c, z:vy+r};
+    default:   return {x:vx+c, y:vy+r, z:vz};
+  }
+}
+// Maps funge-space (x,y,z) → screen {c,r}, or null if not visible
+function screenFromFunge(fx,fy,fz){
+  let c,r;
+  switch(viewMode){
+    case 'xz': if(fy!==vz)return null; c=fx-vx; r=fz-vy; break;
+    case 'yz': if(fx!==vz)return null; c=fy-vx; r=fz-vy; break;
+    default:   if(fz!==vz)return null; c=fx-vx; r=fy-vy;
+  }
+  if(c<0||r<0||c>=cols||r>=rows)return null;
+  return {c,r};
+}
+function setViewMode(m){
+  viewMode=m;
+  ['XY','XZ','YZ'].forEach(v=>document.getElementById('btnView'+v).classList.toggle('active',v.toLowerCase()===m));
+  refresh();
+}
+
 function refresh(){drawGrid();renderStack();renderBPs();renderNav();renderTopbar();renderInputPanel();renderOutput();if(_traceViewerIpId!==null&&document.getElementById('traceViewer').classList.contains('open'))renderTraceViewer();if(appMode==='edit')triggerAutosave();}
 let _lastOutputLen=0;
 function renderOutput(){
@@ -2681,7 +2713,16 @@ function renderTopbar(){
   document.getElementById('edittools').style.display=appMode==='edit'?'flex':'none';
 }
 function renderNav(){
-  document.getElementById('vzlabel').textContent=vz;document.getElementById('xylabel').textContent=`${vx},${vy}`;
+  const scrollVal=viewMode==='xy'?vz:vy;
+  document.getElementById('vzlabel').textContent=scrollVal;
+  document.getElementById('scrollAxisLabel').textContent=viewMode==='xy'?'Z':viewMode==='xz'?'Y':'X';
+  let hx,hy;
+  switch(viewMode){
+    case 'xz': hx=vx; hy=vy; break;
+    case 'yz': hx=vx; hy=vy; break;
+    default:   hx=vx; hy=vy;
+  }
+  document.getElementById('xylabel').textContent=`${hx},${hy}`;
   const hasSel=selSet.size>0;document.getElementById('sellabel').textContent=hasSel?`${selSet.size} sel`:'';
   document.getElementById('btnCopyBP').disabled=!hasSel;document.getElementById('btnDelSel').disabled=!hasSel||appMode!=='edit';
 }
@@ -2987,8 +3028,14 @@ document.getElementById('btnClearYes').onclick=()=>{undoableClear();cursorX=null
 document.getElementById('btnClearNo').onclick=()=>{document.getElementById('btnClear').style.display='';document.getElementById('clearconfirm').style.display='none';};
 document.getElementById('btnExportB98').onclick=()=>{const base=tabs[activeTabIdx].name.replace(/\.b98$/i,'').replace(/[\\/:*?"<>|]/g,'_');const fn=prompt('Save as:',base+'.b98');if(fn){downloadText(editSpace.exportB98(),fn);_hasUnsavedExport=false;}};
 document.getElementById('btnExportJSON').onclick=()=>{const base=tabs[activeTabIdx].name.replace(/\.json$/i,'').replace(/[\\/:*?"<>|]/g,'_');const fn=prompt('Save as:',base+'.json');if(fn){downloadText(editSpace.exportJSON(),fn);_hasUnsavedExport=false;}};
-document.getElementById('btnZm').onclick=()=>{vz=negSpace?vz-1:Math.max(0,vz-1);if(cursorX!==null)cursorZ=vz;refresh();};
-document.getElementById('btnZp').onclick=()=>{vz++;if(cursorX!==null)cursorZ=vz;refresh();};
+document.getElementById('btnZm').onclick=()=>{
+  if(viewMode==='xy'){vz=negSpace?vz-1:Math.max(0,vz-1);if(cursorX!==null)cursorZ=vz;}
+  else{vy=negSpace?vy-1:Math.max(0,vy-1);if(cursorX!==null)cursorY=vy;}
+  refresh();};
+document.getElementById('btnZp').onclick=()=>{
+  if(viewMode==='xy'){vz++;if(cursorX!==null)cursorZ=vz;}
+  else{vy++;if(cursorX!==null)cursorY=vy;}
+  refresh();};
 document.getElementById('btnX10m').onclick=()=>{vx=negSpace?vx-10:Math.max(0,vx-10);refresh();};
 document.getElementById('btnX1m').onclick=()=>{vx=negSpace?vx-1:Math.max(0,vx-1);refresh();};
 document.getElementById('btnX1p').onclick=()=>{vx++;refresh();};
@@ -3160,6 +3207,11 @@ document.getElementById('chkTrace').onchange=e=>{
   traceGlobal=e.target.checked;
   if(interp)interp.traceGlobal=traceGlobal;
 };
+
+// ── View mode button wiring ───────────────────────────────────
+document.getElementById('btnViewXY').onclick=()=>setViewMode('xy');
+document.getElementById('btnViewXZ').onclick=()=>setViewMode('xz');
+document.getElementById('btnViewYZ').onclick=()=>setViewMode('yz');
 
 /* ═══ TRACE VIEWER ═══ */
 function toggleIpTrace(ipId){

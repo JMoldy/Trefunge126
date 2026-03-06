@@ -219,6 +219,7 @@ function renderTabBar(){
   const add=document.createElement('button');add.className='ptab-add';add.textContent='+';add.title='New program tab';
   add.onclick=newTab;bar.appendChild(add);
 }
+let viewMode='xy'; // 'xy','xz','yz'
 let showFlowGhost=false;
 let showHotpath=false;
 let hotpathIpColor=false;
@@ -357,6 +358,7 @@ const STATE = {
   get blueprints(){ return blueprints; },
   get fungeDims(){ return fungeDims; }, set fungeDims(v){ fungeDims=v; },
   get negSpace(){ return negSpace; }, set negSpace(v){ negSpace=v; },
+  get viewMode(){ return viewMode; }, set viewMode(v){ viewMode=v; },
   get showFlowGhost(){ return showFlowGhost; }, set showFlowGhost(v){ showFlowGhost=v; },
   get showHotpath(){ return showHotpath; }, set showHotpath(v){ showHotpath=v; },
   get hotpathIpColor(){ return hotpathIpColor; }, set hotpathIpColor(v){ hotpathIpColor=v; },

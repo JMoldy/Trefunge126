@@ -301,7 +301,11 @@ canvas.bpcanvas{display:block;margin:3px 0;border:1px solid var(--border);max-he
     <div id="gridcol">
       <div id="programtabbar"></div>
       <div id="gridnav">
-        <span class="label">Z</span>
+        <button id="btnViewXY" class="small active" title="View XY plane (scroll Z)">XY</button>
+        <button id="btnViewXZ" class="small" title="View XZ plane (scroll Y)">XZ</button>
+        <button id="btnViewYZ" class="small" title="View YZ plane (scroll X)">YZ</button>
+        <div class="sep" style="height:14px"></div>
+        <span class="label" id="scrollAxisLabel">Z</span>
         <button id="btnZm" class="small">◀</button>
         <span id="vzlabel" style="width:22px;text-align:center;color:var(--text-dim)">0</span>
         <button id="btnZp" class="small">▶</button>

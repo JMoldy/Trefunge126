@@ -33,12 +33,12 @@ function drawGrid(){
   const rulerFs=Math.max(7,Math.round(CELL*0.45));
   const cellFs=Math.max(8,Math.round(CELL*0.58));
   ctx.font=`${rulerFs}px monospace`;
-  for(let c=0;c<cols;c++){const wx=vx+c;if(wx%5===0){ctx.fillStyle=wx%10===0?TC.rulerMaj:TC.rulerMin;ctx.textAlign='center';ctx.fillText(String(wx),rW+c*CELL+CELL/2,12);}}
-  for(let r=0;r<rows;r++){const wy=vy+r;if(wy%5===0){ctx.fillStyle=wy%10===0?TC.rulerMaj:TC.rulerMin;ctx.textAlign='right';ctx.fillText(String(wy),rW-3,rH+r*CELL+CELL/2+4);}}
+  for(let c=0;c<cols;c++){const wx=viewCoords(c,0).x; const hx=viewMode==='yz'?viewCoords(c,0).y:wx; if(hx%5===0){ctx.fillStyle=hx%10===0?TC.rulerMaj:TC.rulerMin;ctx.textAlign='center';ctx.fillText(String(hx),rW+c*CELL+CELL/2,12);}}
+  for(let r=0;r<rows;r++){const vc=viewCoords(0,r); const hy=viewMode==='xy'?vc.y:vc.z; if(hy%5===0){ctx.fillStyle=hy%10===0?TC.rulerMaj:TC.rulerMin;ctx.textAlign='right';ctx.fillText(String(hy),rW-3,rH+r*CELL+CELL/2+4);}}
   ctx.font=`${cellFs}px monospace`;ctx.textAlign='center';
   for(let r=0;r<rows;r++){
     for(let c=0;c<cols;c++){
-      const x=vx+c,y=vy+r,z=vz;
+      const {x,y,z}=viewCoords(c,r);
       const ip=ipAt.get(`${x}|${y}|${z}`);
       const code=space.get(x,y,z);
       const isSel=selSet.has(`${x},${y},${z}`);
@@ -70,7 +70,7 @@ function drawGrid(){
     const logMax=Math.log1p(maxVisits);
     const allIps=[...interp.ips,...interp.deadIps];
     for(let r=0;r<rows;r++){for(let c=0;c<cols;c++){
-      const x=vx+c,y=vy+r,z=vz;
+      const {x,y,z}=viewCoords(c,r);
       const ipMap=interp.heatmap.get(`${x}|${y}|${z}`);
       if(!ipMap||!ipMap.size)continue;
       const px=rW+c*CELL,py=rH+r*CELL;
@@ -301,10 +301,10 @@ function drawGrid(){
 /* canvas input */
 let dragAnchor=null;
 canvas.addEventListener('mousedown',e=>{
-  if(e.button!==0)return;const{cx,cy}=canvasCell(e);if(cx==null)return;
-  if(e.ctrlKey||e.metaKey||e.shiftKey){const k=`${cx},${cy},${vz}`;if(selSet.has(k))selSet.delete(k);else selSet.add(k);refresh();}
+  if(e.button!==0)return;const{cx,cy,cz}=canvasCell(e);if(cx==null)return;
+  if(e.ctrlKey||e.metaKey||e.shiftKey){const k=`${cx},${cy},${cz}`;if(selSet.has(k))selSet.delete(k);else selSet.add(k);refresh();}
   else if(appMode==='edit'){
-    _flushBurst();cursorX=cx;cursorY=cy;cursorZ=vz;dragAnchor={x:cx,y:cy};canvas.focus();
+    _flushBurst();cursorX=cx;cursorY=cy;cursorZ=cz;dragAnchor={x:cx,y:cy,z:cz};canvas.focus();
     // Only scroll to follow cursor if click is in the safe interior (not in the edge-pan border)
     const inBorder=cx<vx+EDGE_PAD||cx>vx+cols-1-EDGE_PAD||cy<vy+EDGE_PAD||cy>vy+rows-1-EDGE_PAD;
     if(!inBorder)followCursor();
@@ -312,18 +312,18 @@ canvas.addEventListener('mousedown',e=>{
   }
 });
 canvas.addEventListener('mousemove',e=>{
-  if(!dragAnchor||!(e.buttons&1))return;const{cx,cy}=canvasCell(e);if(cx==null)return;
+  if(!dragAnchor||!(e.buttons&1))return;const{cx,cy,cz}=canvasCell(e);if(cx==null)return;
   const x0=Math.min(dragAnchor.x,cx),x1=Math.max(dragAnchor.x,cx);
   const y0=Math.min(dragAnchor.y,cy),y1=Math.max(dragAnchor.y,cy);
   // Remove only cells from THIS z-level that were in the previous drag, then re-add current rect
-  for(const k of [...selSet])if(k.endsWith(`,${vz}`))selSet.delete(k);
-  for(let cy2=y0;cy2<=y1;cy2++)for(let cx2=x0;cx2<=x1;cx2++)selSet.add(`${cx2},${cy2},${vz}`);
+  for(const k of [...selSet])if(k.endsWith(`,${cz}`))selSet.delete(k);
+  for(let cy2=y0;cy2<=y1;cy2++)for(let cx2=x0;cx2<=x1;cx2++)selSet.add(`${cx2},${cy2},${cz}`);
   refresh();
 });
 canvas.addEventListener('mouseup',()=>dragAnchor=null);
 // Double-click: centre viewport on that cell
 canvas.addEventListener('dblclick',e=>{
-  const{cx,cy}=canvasCell(e);if(cx==null)return;
+  const{cx,cy,cz}=canvasCell(e);if(cx==null)return;
   vx=Math.max(negSpace?-1e9:0,cx-Math.floor(cols/2));
   vy=Math.max(negSpace?-1e9:0,cy-Math.floor(rows/2));
   refresh();
@@ -331,12 +331,12 @@ canvas.addEventListener('dblclick',e=>{
 // Tooltip for non-printing characters + flow ghost hover tracking
 const _tt=document.getElementById('celltooltip');
 canvas.addEventListener('mousemove',e=>{
-  const{cx,cy}=canvasCell(e);
+  const{cx,cy,cz}=canvasCell(e);
   if(cx==null){_tt.style.display='none';if(_hoverCell){_hoverCell=null;if(showFlowGhost)drawGrid();}return;}
   // Update hover cell for flow ghost
   if(showFlowGhost&&appMode==='edit'){
     const prev=_hoverCell;
-    _hoverCell={hx:cx,hy:cy};
+    _hoverCell={hx:cx,hy:cy,hz:cz};
     if(!prev||prev.hx!==cx||prev.hy!==cy)drawGrid();
   }
   const S=appMode==='run'&&interp?interp.space:editSpace;
@@ -400,7 +400,7 @@ canvas.addEventListener('keydown',e=>{
   if(hw)triggerShake();
   followCursor();refresh();
 });
-function canvasCell(e){const r=canvas.getBoundingClientRect();const mx=(e.clientX-r.left)/uiScale-28,my=(e.clientY-r.top)/uiScale-16;if(mx<0||my<0)return{cx:null,cy:null};return{cx:vx+Math.floor(mx/cellSize),cy:vy+Math.floor(my/cellSize)};}
+function canvasCell(e){const r=canvas.getBoundingClientRect();const mx=(e.clientX-r.left)/uiScale-28,my=(e.clientY-r.top)/uiScale-16;if(mx<0||my<0)return{cx:null,cy:null,cz:null};const col=Math.floor(mx/cellSize),row=Math.floor(my/cellSize);const {x,y,z}=viewCoords(col,row);return{cx:x,cy:y,cz:z};}
 function pasteCharAtCursor(code){
   if(appMode!=='edit')return;
   const x=cursorX!==null?cursorX:vx,y=cursorY!==null?cursorY:vy,z=cursorZ!==null?cursorZ:vz;

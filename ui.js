@@ -51,6 +51,32 @@ function loadFileText(text){
 /* ═══════════════════════════════════════════════════════════
    REFRESH / RENDER
    ═══════════════════════════════════════════════════════════ */
+// ── View mode coordinate helpers ─────────────────────────────
+// Maps screen (col, row) → funge-space (x, y, z)
+function viewCoords(c,r){
+  switch(viewMode){
+    case 'xz': return {x:vx+c, y:vz,   z:vy+r};
+    case 'yz': return {x:vz,   y:vx+c, z:vy+r};
+    default:   return {x:vx+c, y:vy+r, z:vz};
+  }
+}
+// Maps funge-space (x,y,z) → screen {c,r}, or null if not visible
+function screenFromFunge(fx,fy,fz){
+  let c,r;
+  switch(viewMode){
+    case 'xz': if(fy!==vz)return null; c=fx-vx; r=fz-vy; break;
+    case 'yz': if(fx!==vz)return null; c=fy-vx; r=fz-vy; break;
+    default:   if(fz!==vz)return null; c=fx-vx; r=fy-vy;
+  }
+  if(c<0||r<0||c>=cols||r>=rows)return null;
+  return {c,r};
+}
+function setViewMode(m){
+  viewMode=m;
+  ['XY','XZ','YZ'].forEach(v=>document.getElementById('btnView'+v).classList.toggle('active',v.toLowerCase()===m));
+  refresh();
+}
+
 function refresh(){drawGrid();renderStack();renderBPs();renderNav();renderTopbar();renderInputPanel();renderOutput();if(_traceViewerIpId!==null&&document.getElementById('traceViewer').classList.contains('open'))renderTraceViewer();if(appMode==='edit')triggerAutosave();}
 let _lastOutputLen=0;
 function renderOutput(){
@@ -75,7 +101,16 @@ function renderTopbar(){
   document.getElementById('edittools').style.display=appMode==='edit'?'flex':'none';
 }
 function renderNav(){
-  document.getElementById('vzlabel').textContent=vz;document.getElementById('xylabel').textContent=`${vx},${vy}`;
+  const scrollVal=viewMode==='xy'?vz:vy;
+  document.getElementById('vzlabel').textContent=scrollVal;
+  document.getElementById('scrollAxisLabel').textContent=viewMode==='xy'?'Z':viewMode==='xz'?'Y':'X';
+  let hx,hy;
+  switch(viewMode){
+    case 'xz': hx=vx; hy=vy; break;
+    case 'yz': hx=vx; hy=vy; break;
+    default:   hx=vx; hy=vy;
+  }
+  document.getElementById('xylabel').textContent=`${hx},${hy}`;
   const hasSel=selSet.size>0;document.getElementById('sellabel').textContent=hasSel?`${selSet.size} sel`:'';
   document.getElementById('btnCopyBP').disabled=!hasSel;document.getElementById('btnDelSel').disabled=!hasSel||appMode!=='edit';
 }
@@ -381,8 +416,14 @@ document.getElementById('btnClearYes').onclick=()=>{undoableClear();cursorX=null
 document.getElementById('btnClearNo').onclick=()=>{document.getElementById('btnClear').style.display='';document.getElementById('clearconfirm').style.display='none';};
 document.getElementById('btnExportB98').onclick=()=>{const base=tabs[activeTabIdx].name.replace(/\.b98$/i,'').replace(/[\\/:*?"<>|]/g,'_');const fn=prompt('Save as:',base+'.b98');if(fn){downloadText(editSpace.exportB98(),fn);_hasUnsavedExport=false;}};
 document.getElementById('btnExportJSON').onclick=()=>{const base=tabs[activeTabIdx].name.replace(/\.json$/i,'').replace(/[\\/:*?"<>|]/g,'_');const fn=prompt('Save as:',base+'.json');if(fn){downloadText(editSpace.exportJSON(),fn);_hasUnsavedExport=false;}};
-document.getElementById('btnZm').onclick=()=>{vz=negSpace?vz-1:Math.max(0,vz-1);if(cursorX!==null)cursorZ=vz;refresh();};
-document.getElementById('btnZp').onclick=()=>{vz++;if(cursorX!==null)cursorZ=vz;refresh();};
+document.getElementById('btnZm').onclick=()=>{
+  if(viewMode==='xy'){vz=negSpace?vz-1:Math.max(0,vz-1);if(cursorX!==null)cursorZ=vz;}
+  else{vy=negSpace?vy-1:Math.max(0,vy-1);if(cursorX!==null)cursorY=vy;}
+  refresh();};
+document.getElementById('btnZp').onclick=()=>{
+  if(viewMode==='xy'){vz++;if(cursorX!==null)cursorZ=vz;}
+  else{vy++;if(cursorX!==null)cursorY=vy;}
+  refresh();};
 document.getElementById('btnX10m').onclick=()=>{vx=negSpace?vx-10:Math.max(0,vx-10);refresh();};
 document.getElementById('btnX1m').onclick=()=>{vx=negSpace?vx-1:Math.max(0,vx-1);refresh();};
 document.getElementById('btnX1p').onclick=()=>{vx++;refresh();};
@@ -554,3 +595,8 @@ document.getElementById('chkTrace').onchange=e=>{
   traceGlobal=e.target.checked;
   if(interp)interp.traceGlobal=traceGlobal;
 };
+
+// ── View mode button wiring ───────────────────────────────────
+document.getElementById('btnViewXY').onclick=()=>setViewMode('xy');
+document.getElementById('btnViewXZ').onclick=()=>setViewMode('xz');
+document.getElementById('btnViewYZ').onclick=()=>setViewMode('yz');
