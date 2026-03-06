@@ -433,6 +433,11 @@ canvas.bpcanvas{display:block;margin:3px 0;border:1px solid var(--border);max-he
                 <span class="opt-label" style="min-width:unset">p/g flash</span>
               </label>
               <div class="opt-note">Briefly pulses the target cell when a <b>p</b> (put, blue) or <b>g</b> (get, yellow) instruction fires, showing which memory addresses are being accessed.</div>
+              <label class="opt-row" style="cursor:pointer;gap:8px;margin-top:6px">
+                <input type="checkbox" id="chkAutoSwitchChars" style="cursor:pointer;accent-color:var(--accent)" checked/>
+                <span class="opt-label" style="min-width:unset">Auto-switch direction chars</span>
+              </label>
+              <div class="opt-note">In XZ or YZ view, remaps direction characters (<b>&gt; &lt; v ^ h l</b>) to show where they visually point on the current plane. Display only — underlying data is unchanged.</div>
             </div>
             <div class="ref-section">
               <div class="ref-title">UI Scale</div>

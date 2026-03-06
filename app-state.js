@@ -7,6 +7,17 @@
    ═══════════════════════════════════════════════════════════ */
 let editSpace=new FungeSpace();
 let viewMode='xy'; // 'xy','xz','yz'
+let autoSwitchChars=true;
+
+// ── View character remap ──────────────────────────────────────
+// Display-only: maps direction chars to their visual equivalent in current view
+const _REMAP_XZ={104:118,108:94,118:104,94:108}; // h↔v, l↔^
+const _REMAP_YZ={118:62,94:60,104:118,108:94,62:104,60:108}; // v→>, ^→<, h→v, l→^, >→h, <→l
+function viewRemapChar(code){
+  if(!autoSwitchChars||viewMode==='xy')return code;
+  const map=viewMode==='xz'?_REMAP_XZ:_REMAP_YZ;
+  return map[code]??code;
+}
 
 // ── View coordinate transform ─────────────────────────────────
 // Grid always renders as if XY; these wrappers remap to actual funge-space
@@ -371,6 +382,7 @@ const STATE = {
   get fungeDims(){ return fungeDims; }, set fungeDims(v){ fungeDims=v; },
   get negSpace(){ return negSpace; }, set negSpace(v){ negSpace=v; },
   get viewMode(){ return viewMode; }, set viewMode(v){ viewMode=v; },
+  get autoSwitchChars(){ return autoSwitchChars; }, set autoSwitchChars(v){ autoSwitchChars=v; },
   get showFlowGhost(){ return showFlowGhost; }, set showFlowGhost(v){ showFlowGhost=v; },
   get showHotpath(){ return showHotpath; }, set showHotpath(v){ showHotpath=v; },
   get hotpathIpColor(){ return hotpathIpColor; }, set hotpathIpColor(v){ hotpathIpColor=v; },

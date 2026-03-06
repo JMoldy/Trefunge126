@@ -566,3 +566,9 @@ function setViewMode(m){
 document.getElementById('btnViewXY').onclick=()=>setViewMode('xy');
 document.getElementById('btnViewXZ').onclick=()=>setViewMode('xz');
 document.getElementById('btnViewYZ').onclick=()=>setViewMode('yz');
+
+// ── Auto-switch direction chars ───────────────────────────────
+document.getElementById('chkAutoSwitchChars').onchange=e=>{
+  autoSwitchChars=e.target.checked;
+  refresh();
+};

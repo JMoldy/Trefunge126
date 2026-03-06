@@ -335,6 +335,27 @@ class InstructionExecutor{
         },
       });
     }
+
+    // QUAT 0x51554154 — IP rotation axis control
+    // Sets the axis used by [ and ] for 90° turns
+    {
+      const norm=(x,y,z)=>{const m=Math.sqrt(x*x+y*y+z*z)||1;return{x:Math.round(x/m),y:Math.round(y/m),z:Math.round(z/m)};};
+      libs.set(0x51554154,{
+        73:ip=>{ip.rotAxis={x:1,y:0,z:0};},   // I — X axis (pitch plane: YZ turns)
+        74:ip=>{ip.rotAxis={x:0,y:1,z:0};},   // J — Y axis (roll plane: XZ turns)
+        75:ip=>{ip.rotAxis={x:0,y:0,z:1};},   // K — Z axis (yaw plane: XY turns, default)
+        86:ip=>{                               // V — pop (z,y,x), set as rotation axis
+          const x=ip.toss.pop(),y=ip.toss.pop(),z=ip.toss.pop();
+          ip.rotAxis=norm(x,y,z);
+        },
+        81:ip=>{                               // Q — push current axis (z,y,x)
+          ip.toss.push(ip.rotAxis.z);
+          ip.toss.push(ip.rotAxis.y);
+          ip.toss.push(ip.rotAxis.x);
+        },
+      });
+    }
+
     {const refc=[];libs.set(0x52454643,{
       82:ip=>{const v=this._popCoords(ip);refc.push(v);ip.toss.push(refc.length-1);},
       68:ip=>{const id=ip.toss.pop();if(!refc[id]){this._reflect(ip);return}const v=refc[id];ip.toss.push(v.x);ip.toss.push(v.y);if(this.I.dims>=3)ip.toss.push(v.z);}
@@ -375,7 +396,17 @@ class InstructionExecutor{
       }break;
       case 95:{const v=t.pop();ip.dx=v?-1:1;ip.dy=0;ip.dz=0}break;case 124:{const v=t.pop();ip.dx=0;ip.dy=v?-1:1;ip.dz=0}break;case 109:{const v=t.pop();ip.dx=0;ip.dy=0;ip.dz=v?1:-1}break;
       case 119:{const b=t.pop(),a=t.pop();if(a>b){const nx=-ip.dy,ny=ip.dx;ip.dx=nx;ip.dy=ny}else if(a<b){const nx=ip.dy,ny=-ip.dx;ip.dx=nx;ip.dy=ny}}break;
-      case 91:{const nx=ip.dy,ny=-ip.dx;ip.dx=nx;ip.dy=ny}break;case 93:{const nx=-ip.dy,ny=ip.dx;ip.dx=nx;ip.dy=ny}break;
+      case 91:case 93:{
+        // 90° rotation of velocity around ip.rotAxis
+        // [ = left (n*(n·v) - n×v),  ] = right (n*(n·v) + n×v)
+        const{x:nx,y:ny,z:nz}=ip.rotAxis;
+        const dot=nx*ip.dx+ny*ip.dy+nz*ip.dz;
+        const crx=ny*ip.dz-nz*ip.dy, cry=nz*ip.dx-nx*ip.dz, crz=nx*ip.dy-ny*ip.dx;
+        const sign=e.which===91?-1:1; // [ subtracts cross, ] adds
+        ip.dx=(nx*dot)+sign*crx|0;
+        ip.dy=(ny*dot)+sign*cry|0;
+        ip.dz=(nz*dot)+sign*crz|0;
+      }break;
       // x: set delta — dims-aware pop
       case 120:{const v=this._popCoords(ip);ip.dx=v.x;ip.dy=v.y;ip.dz=v.z}break;
       // #: trampoline — skip exactly one cell, NO space-skipping

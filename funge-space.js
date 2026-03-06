@@ -60,6 +60,7 @@ class IP{
     this.id=_uid++;this.x=0;this.y=0;this.z=0;this.dx=1;this.dy=0;this.dz=0;
     this.toss=new Stack();this.soss=[];this.sx=0;this.sy=0;this.sz=0;
     this.stringMode=false;this.alive=true;this._fork=null;
+    this.rotAxis={x:0,y:0,z:1}; // rotation axis for [ and ]
     this.hue=Math.floor(Math.random()*360);this.color=`hsl(${this.hue},80%,68%)`;
     this.fp=new Map();          // per-IP fingerprint handler stacks
     this.fpCache=new Array(26).fill(null); // A-Z fast cache: current top handler or null
@@ -75,7 +76,8 @@ class IP{
     // Deep-copy per-IP fingerprint stacks and cache
     this.fp.forEach((stk,k)=>c.fp.set(k,[...stk]));
     c.fpCache=this.fpCache.slice();
-    c.tracing=this.tracing; // child inherits parent's trace state
+    c.rotAxis={...this.rotAxis}; // child inherits rotation axis
+    c.tracing=this.tracing;
     return c;
   }
 }

@@ -52,7 +52,7 @@ function drawGrid(){
       ctx.fillStyle=bg;ctx.fillRect(px+sx,py+sy,CELL,CELL);
       ctx.strokeStyle=isCur?TC.cursorBorder:isSel?TC.selBorder:isFindMatch?'rgba(255,200,0,0.8)':ip?hslAlpha(ip.color,0.4):TC.cellBorder;
       ctx.lineWidth=isFindMatch?1.5:1;ctx.strokeRect(px+sx+.5,py+sy+.5,CELL-1,CELL-1);ctx.lineWidth=1;
-      if(code!==32){const ch=code>=33&&code<127?String.fromCharCode(code):'·';ctx.fillStyle=ip?ip.color:(code>127||code<32)?TC.cellSpecial:TC.cellText;ctx.fillText(ch,px+sx+CELL/2,py+sy+CELL/2+4);}
+      if(code!==32){const dc=viewRemapChar(code);const ch=dc>=33&&dc<127?String.fromCharCode(dc):'·';ctx.fillStyle=ip?ip.color:(code>127||code<32)?TC.cellSpecial:TC.cellText;ctx.fillText(ch,px+sx+CELL/2,py+sy+CELL/2+4);}
       if(ip){ctx.fillStyle=ip.color;ctx.beginPath();ctx.arc(px+sx+CELL-4,py+sy+4,2.5,0,Math.PI*2);ctx.fill();}
       // Breakpoint marker
       const hasBp=breakpoints.some(bp=>bp.x===x&&bp.y===y&&bp.z===z&&bp.enabled);
