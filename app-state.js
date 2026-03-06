@@ -1,3 +1,4 @@
+
 // ── App state · Tabs · Undo · Execution control ──────────
 // Requires: funge-space.js, interpreter.js
 
@@ -5,6 +6,19 @@
    APP STATE
    ═══════════════════════════════════════════════════════════ */
 let editSpace=new FungeSpace();
+let viewMode='xy'; // 'xy','xz','yz'
+
+// ── View coordinate transform ─────────────────────────────────
+// Grid always renders as if XY; these wrappers remap to actual funge-space
+function _viewCoords(x,y,z){
+  switch(viewMode){
+    case 'xz': return {x,y:z,z:y};   // screen-y=fungeZ, scroll=fungeY
+    case 'yz': return {x:z,y:x,z:y}; // screen-x=fungeY, scroll=fungeX
+    default:   return {x,y,z};
+  }
+}
+function viewGet(x,y,z){const c=_viewCoords(x,y,z);return(appMode==='run'&&interp?interp.space:editSpace).get(c.x,c.y,c.z);}
+function viewUndoableSet(x,y,z,code,grouping){const c=_viewCoords(x,y,z);undoableSet(c.x,c.y,c.z,code,grouping);}
 
 /* ═══════════════════════════════════════════════════════════
    UNDO / REDO
@@ -218,7 +232,6 @@ function renderTabBar(){
   const add=document.createElement('button');add.className='ptab-add';add.textContent='+';add.title='New program tab';
   add.onclick=newTab;bar.appendChild(add);
 }
-let viewMode='xy'; // 'xy','xz','yz'
 let showFlowGhost=false;
 let showHotpath=false;
 let hotpathIpColor=false;
@@ -252,7 +265,7 @@ function followCursor(){
   if(cursorX>vx+cols-1-EDGE_PAD) vx=cursorX-(cols-1-EDGE_PAD);
   if(cursorY<vy+EDGE_PAD)        vy=Math.max(minV,cursorY-EDGE_PAD);
   if(cursorY>vy+rows-1-EDGE_PAD) vy=cursorY-(rows-1-EDGE_PAD);
-  if(viewMode==='xy'&&cursorZ!==vz) vz=negSpace?cursorZ:Math.max(0,cursorZ);
+  if(cursorZ!==vz)               vz=negSpace?cursorZ:Math.max(0,cursorZ);
 }
 
 const WRITE_DIRS=[
@@ -377,3 +390,4 @@ const STATE = {
   get autoDirStringPaused(){ return autoDirStringPaused; }, set autoDirStringPaused(v){ autoDirStringPaused=v; },
   get autoDirSkipNext(){ return autoDirSkipNext; }, set autoDirSkipNext(v){ autoDirSkipNext=v; },
 };
+

@@ -51,32 +51,6 @@ function loadFileText(text){
 /* ═══════════════════════════════════════════════════════════
    REFRESH / RENDER
    ═══════════════════════════════════════════════════════════ */
-// ── View mode coordinate helpers ─────────────────────────────
-// Maps screen (col, row) → funge-space (x, y, z)
-function viewCoords(c,r){
-  switch(viewMode){
-    case 'xz': return {x:vx+c, y:vz,   z:vy+r};
-    case 'yz': return {x:vz,   y:vx+c, z:vy+r};
-    default:   return {x:vx+c, y:vy+r, z:vz};
-  }
-}
-// Maps funge-space (x,y,z) → screen {c,r}, or null if not visible
-function screenFromFunge(fx,fy,fz){
-  let c,r;
-  switch(viewMode){
-    case 'xz': if(fy!==vz)return null; c=fx-vx; r=fz-vy; break;
-    case 'yz': if(fx!==vz)return null; c=fy-vx; r=fz-vy; break;
-    default:   if(fz!==vz)return null; c=fx-vx; r=fy-vy;
-  }
-  if(c<0||r<0||c>=cols||r>=rows)return null;
-  return {c,r};
-}
-function setViewMode(m){
-  viewMode=m;
-  ['XY','XZ','YZ'].forEach(v=>document.getElementById('btnView'+v).classList.toggle('active',v.toLowerCase()===m));
-  refresh();
-}
-
 function refresh(){drawGrid();renderStack();renderBPs();renderNav();renderTopbar();renderInputPanel();renderOutput();if(_traceViewerIpId!==null&&document.getElementById('traceViewer').classList.contains('open'))renderTraceViewer();if(appMode==='edit')triggerAutosave();}
 let _lastOutputLen=0;
 function renderOutput(){
@@ -101,16 +75,9 @@ function renderTopbar(){
   document.getElementById('edittools').style.display=appMode==='edit'?'flex':'none';
 }
 function renderNav(){
-  const scrollVal=vz;
-  document.getElementById('vzlabel').textContent=scrollVal;
+  document.getElementById('vzlabel').textContent=vz;
   document.getElementById('scrollAxisLabel').textContent=viewMode==='xy'?'Z':viewMode==='xz'?'Y':'X';
-  let hx,hy;
-  switch(viewMode){
-    case 'xz': hx=vx; hy=vy; break;
-    case 'yz': hx=vx; hy=vy; break;
-    default:   hx=vx; hy=vy;
-  }
-  document.getElementById('xylabel').textContent=`${hx},${hy}`;
+  document.getElementById('xylabel').textContent=`${vx},${vy}`;
   const hasSel=selSet.size>0;document.getElementById('sellabel').textContent=hasSel?`${selSet.size} sel`:'';
   document.getElementById('btnCopyBP').disabled=!hasSel;document.getElementById('btnDelSel').disabled=!hasSel||appMode!=='edit';
 }
@@ -590,7 +557,12 @@ document.getElementById('chkTrace').onchange=e=>{
   if(interp)interp.traceGlobal=traceGlobal;
 };
 
-// ── View mode button wiring ───────────────────────────────────
+// ── View mode buttons ──────────────────────────────────────
+function setViewMode(m){
+  viewMode=m;
+  ['XY','XZ','YZ'].forEach(v=>document.getElementById('btnView'+v).classList.toggle('active',v.toLowerCase()===m));
+  refresh();
+}
 document.getElementById('btnViewXY').onclick=()=>setViewMode('xy');
 document.getElementById('btnViewXZ').onclick=()=>setViewMode('xz');
 document.getElementById('btnViewYZ').onclick=()=>setViewMode('yz');
