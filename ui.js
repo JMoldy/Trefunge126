@@ -101,7 +101,7 @@ function renderTopbar(){
   document.getElementById('edittools').style.display=appMode==='edit'?'flex':'none';
 }
 function renderNav(){
-  const scrollVal=viewMode==='xy'?vz:vy;
+  const scrollVal=vz;
   document.getElementById('vzlabel').textContent=scrollVal;
   document.getElementById('scrollAxisLabel').textContent=viewMode==='xy'?'Z':viewMode==='xz'?'Y':'X';
   let hx,hy;
@@ -416,14 +416,8 @@ document.getElementById('btnClearYes').onclick=()=>{undoableClear();cursorX=null
 document.getElementById('btnClearNo').onclick=()=>{document.getElementById('btnClear').style.display='';document.getElementById('clearconfirm').style.display='none';};
 document.getElementById('btnExportB98').onclick=()=>{const base=tabs[activeTabIdx].name.replace(/\.b98$/i,'').replace(/[\\/:*?"<>|]/g,'_');const fn=prompt('Save as:',base+'.b98');if(fn){downloadText(editSpace.exportB98(),fn);_hasUnsavedExport=false;}};
 document.getElementById('btnExportJSON').onclick=()=>{const base=tabs[activeTabIdx].name.replace(/\.json$/i,'').replace(/[\\/:*?"<>|]/g,'_');const fn=prompt('Save as:',base+'.json');if(fn){downloadText(editSpace.exportJSON(),fn);_hasUnsavedExport=false;}};
-document.getElementById('btnZm').onclick=()=>{
-  if(viewMode==='xy'){vz=negSpace?vz-1:Math.max(0,vz-1);if(cursorX!==null)cursorZ=vz;}
-  else{vy=negSpace?vy-1:Math.max(0,vy-1);if(cursorX!==null)cursorY=vy;}
-  refresh();};
-document.getElementById('btnZp').onclick=()=>{
-  if(viewMode==='xy'){vz++;if(cursorX!==null)cursorZ=vz;}
-  else{vy++;if(cursorX!==null)cursorY=vy;}
-  refresh();};
+document.getElementById('btnZm').onclick=()=>{vz=negSpace?vz-1:Math.max(0,vz-1);if(cursorX!==null)cursorZ=vz;refresh();};
+document.getElementById('btnZp').onclick=()=>{vz++;if(cursorX!==null)cursorZ=vz;refresh();};
 document.getElementById('btnX10m').onclick=()=>{vx=negSpace?vx-10:Math.max(0,vx-10);refresh();};
 document.getElementById('btnX1m').onclick=()=>{vx=negSpace?vx-1:Math.max(0,vx-1);refresh();};
 document.getElementById('btnX1p').onclick=()=>{vx++;refresh();};
