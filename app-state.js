@@ -1,4 +1,3 @@
-
 // ── App state · Tabs · Undo · Execution control ──────────
 // Requires: funge-space.js, interpreter.js
 
@@ -253,7 +252,7 @@ function followCursor(){
   if(cursorX>vx+cols-1-EDGE_PAD) vx=cursorX-(cols-1-EDGE_PAD);
   if(cursorY<vy+EDGE_PAD)        vy=Math.max(minV,cursorY-EDGE_PAD);
   if(cursorY>vy+rows-1-EDGE_PAD) vy=cursorY-(rows-1-EDGE_PAD);
-  if(cursorZ!==vz)               vz=negSpace?cursorZ:Math.max(0,cursorZ);
+  if(viewMode==='xy'&&cursorZ!==vz) vz=negSpace?cursorZ:Math.max(0,cursorZ);
 }
 
 const WRITE_DIRS=[
@@ -378,4 +377,3 @@ const STATE = {
   get autoDirStringPaused(){ return autoDirStringPaused; }, set autoDirStringPaused(v){ autoDirStringPaused=v; },
   get autoDirSkipNext(){ return autoDirSkipNext; }, set autoDirSkipNext(v){ autoDirSkipNext=v; },
 };
-
