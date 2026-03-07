@@ -59,7 +59,10 @@ function renderOutput(){
   if(out.length===_lastOutputLen)return;
   _lastOutputLen=out.length;
   const p=document.getElementById('outpre');
-  p.textContent=out;
+  let s=out;
+  while(/[^\x08]\x08/.test(s))s=s.replace(/[^\x08]\x08/g,'');
+  s=s.replace(/^\x08+/,'');
+  p.textContent=s;
   p.parentElement.scrollTop=99999;
 }
 function renderTopbar(){
@@ -76,7 +79,7 @@ function renderTopbar(){
 }
 function renderNav(){
   document.getElementById('vzlabel').textContent=vz;
-  document.getElementById('scrollAxisLabel').textContent=viewMode==='xy'?'Z':viewMode==='xz'?'Y':'X';
+  const _sal=document.getElementById('scrollAxisLabel');if(_sal)_sal.textContent=viewMode==='xy'?'Z':viewMode==='xz'?'Y':'X';
   document.getElementById('xylabel').textContent=`${vx},${vy}`;
   const hasSel=selSet.size>0;document.getElementById('sellabel').textContent=hasSel?`${selSet.size} sel`:'';
   document.getElementById('btnCopyBP').disabled=!hasSel;document.getElementById('btnDelSel').disabled=!hasSel||appMode!=='edit';
@@ -560,15 +563,11 @@ document.getElementById('chkTrace').onchange=e=>{
 // ── View mode buttons ──────────────────────────────────────
 function setViewMode(m){
   viewMode=m;
-  ['XY','XZ','YZ'].forEach(v=>document.getElementById('btnView'+v).classList.toggle('active',v.toLowerCase()===m));
+  ['XY','XZ','YZ'].forEach(v=>{const el=document.getElementById('btnView'+v);if(el)el.classList.toggle('active',v.toLowerCase()===m);});
   refresh();
 }
-document.getElementById('btnViewXY').onclick=()=>setViewMode('xy');
-document.getElementById('btnViewXZ').onclick=()=>setViewMode('xz');
-document.getElementById('btnViewYZ').onclick=()=>setViewMode('yz');
+['XY','XZ','YZ'].forEach(v=>{const el=document.getElementById('btnView'+v);if(el)el.onclick=()=>setViewMode(v.toLowerCase());});
 
 // ── Auto-switch direction chars ───────────────────────────────
-document.getElementById('chkAutoSwitchChars').onchange=e=>{
-  autoSwitchChars=e.target.checked;
-  refresh();
-};
+const _chkAsc=document.getElementById('chkAutoSwitchChars');
+if(_chkAsc)_chkAsc.onchange=e=>{autoSwitchChars=e.target.checked;refresh();};

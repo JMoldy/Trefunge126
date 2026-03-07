@@ -1,0 +1,415 @@
+
+// Unpack frequently-used state refs — grid.js reads these each drawGrid() call
+// so we access them through STATE getters directly in the functions below.
+
+// ── Canvas grid renderer · Ghost overlay · Canvas input ──
+// Requires: funge-space.js, themes.js, app-state.js
+
+/* ═══════════════════════════════════════════════════════════
+   CANVAS GRID
+   ═══════════════════════════════════════════════════════════ */
+const canvas=document.getElementById('grid');
+const ctx=canvas.getContext('2d');
+let cols=40,rows=24;
+
+function resizeCanvas(){
+  const wrap=document.getElementById('gridwrap');
+  canvas.width=wrap.clientWidth;canvas.height=wrap.clientHeight;
+  cols=Math.max(2,Math.floor((canvas.width-28)/cellSize));
+  rows=Math.max(2,Math.floor((canvas.height-16)/cellSize));
+  drawGrid();
+}
+
+function hslAlpha(hsl,a){return hsl.replace('hsl(','hsla(').replace(')',`,${a})`)}
+
+function drawGrid(){
+  const CELL=cellSize;
+  const space=appMode==='run'&&interp?interp.space:editSpace;
+  const ips=appMode==='run'&&interp?interp.ips:[];
+  const W=canvas.width,H=canvas.height;
+  ctx.fillStyle=TC.bg;ctx.fillRect(0,0,W,H);
+  const ipAt=new Map();for(const ip of ips)ipAt.set(`${ip.x}|${ip.y}|${ip.z}`,ip);
+  const rW=28,rH=16;
+  const rulerFs=Math.max(7,Math.round(CELL*0.45));
+  const cellFs=Math.max(8,Math.round(CELL*0.58));
+  ctx.font=`${rulerFs}px monospace`;
+  for(let c=0;c<cols;c++){const wx=vx+c;if(wx%5===0){ctx.fillStyle=wx%10===0?TC.rulerMaj:TC.rulerMin;ctx.textAlign='center';ctx.fillText(String(wx),rW+c*CELL+CELL/2,12);}}
+  for(let r=0;r<rows;r++){const wy=vy+r;if(wy%5===0){ctx.fillStyle=wy%10===0?TC.rulerMaj:TC.rulerMin;ctx.textAlign='right';ctx.fillText(String(wy),rW-3,rH+r*CELL+CELL/2+4);}}
+  ctx.font=`${cellFs}px monospace`;ctx.textAlign='center';
+  for(let r=0;r<rows;r++){
+    for(let c=0;c<cols;c++){
+      const x=vx+c,y=vy+r,z=vz;
+      const ip=ipAt.get(`${x}|${y}|${z}`);
+      const code=viewGet(x,y,z);
+      const isSel=selSet.has(`${x},${y},${z}`);
+      const isCur=cursorX===x&&cursorY===y&&cursorZ===z;
+      const px=rW+c*CELL,py=rH+r*CELL;
+      const sx=isCur?shakeOffset.x:0,sy=isCur?shakeOffset.y:0;
+      let bg=TC.cellEmpty;if(code!==32)bg=TC.cellFilled;if(ip)bg=hslAlpha(ip.color,0.14);if(isSel)bg=TC.selBg;if(isCur)bg=TC.cursorBg;
+      // Find highlight
+      const isFindMatch=findChar!==null&&code===findChar;
+      if(isFindMatch)bg='rgba(255,220,0,0.22)';
+      ctx.fillStyle=bg;ctx.fillRect(px+sx,py+sy,CELL,CELL);
+      ctx.strokeStyle=isCur?TC.cursorBorder:isSel?TC.selBorder:isFindMatch?'rgba(255,200,0,0.8)':ip?hslAlpha(ip.color,0.4):TC.cellBorder;
+      ctx.lineWidth=isFindMatch?1.5:1;ctx.strokeRect(px+sx+.5,py+sy+.5,CELL-1,CELL-1);ctx.lineWidth=1;
+      if(code!==32){const dc=viewRemapChar(code);const ch=dc>=33&&dc<127?String.fromCharCode(dc):'·';ctx.fillStyle=ip?ip.color:(code>127||code<32)?TC.cellSpecial:TC.cellText;ctx.fillText(ch,px+sx+CELL/2,py+sy+CELL/2+4);}
+      if(ip){ctx.fillStyle=ip.color;ctx.beginPath();ctx.arc(px+sx+CELL-4,py+sy+4,2.5,0,Math.PI*2);ctx.fill();}
+      // Breakpoint marker
+      const hasBp=breakpoints.some(bp=>bp.x===x&&bp.y===y&&bp.z===z&&bp.enabled);
+      if(hasBp){ctx.fillStyle='rgba(255,60,60,0.85)';ctx.beginPath();ctx.arc(px+sx+5,py+sy+CELL-5,3.5,0,Math.PI*2);ctx.fill();}
+      // Current find match indicator
+      if(isFindMatch&&findMatches.length>0&&findMatches[findIdx]===`${x},${y},${z}`){
+        ctx.strokeStyle='rgba(255,180,0,1)';ctx.lineWidth=2;ctx.strokeRect(px+sx+1,py+sy+1,CELL-2,CELL-2);ctx.lineWidth=1;
+      }
+    }
+  }
+  // ── Hotpath heatmap overlay ───────────────────────────────
+  if(showHotpath&&appMode==='run'&&interp&&interp.heatmap.size){
+    let maxVisits=0;
+    interp.heatmap.forEach(ipMap=>ipMap.forEach(v=>{if(v>maxVisits)maxVisits=v;}));
+    const logMax=Math.log1p(maxVisits);
+    const allIps=[...interp.ips,...interp.deadIps];
+    for(let r=0;r<rows;r++){for(let c=0;c<cols;c++){
+      const x=vx+c,y=vy+r,z=vz;
+      const ipMap=interp.heatmap.get(`${x}|${y}|${z}`);
+      if(!ipMap||!ipMap.size)continue;
+      const px=rW+c*CELL,py=rH+r*CELL;
+      if(hotpathIpColor){
+        ipMap.forEach((visits,ipId)=>{
+          const alpha=Math.min(0.45,0.04+0.41*(Math.log1p(visits)/logMax));
+          const ip=allIps.find(i=>i.id===ipId);
+          const h=ip?ip.hue:20;
+          ctx.fillStyle=`hsla(${h},70%,55%,${alpha.toFixed(3)})`;
+          ctx.fillRect(px,py,CELL,CELL);
+        });
+      }else{
+        const total=[...ipMap.values()].reduce((s,v)=>s+v,0);
+        const alpha=Math.min(0.45,0.04+0.41*(Math.log1p(total)/logMax));
+        ctx.fillStyle=`rgba(255,80,20,${alpha.toFixed(3)})`;
+        ctx.fillRect(px,py,CELL,CELL);
+      }
+    }}
+  }
+  // ── p/g flash overlay ────────────────────────────────────
+  if(showPgFlash&&appMode==='run'&&interp&&interp.pgFlash.length){
+    interp.pgFlash.forEach(f=>{
+      if(f.z!==vz)return;
+      const c=f.x-vx,r=f.y-vy;
+      if(c<0||c>=cols||r<0||r>=rows)return;
+      const px=rW+c*CELL,py=rH+r*CELL;
+      const alpha=(f.ttl/8)*0.7;
+      ctx.fillStyle=f.type==='p'?`rgba(100,200,255,${alpha})`:`rgba(255,220,50,${alpha})`;
+      ctx.fillRect(px,py,CELL,CELL);
+      ctx.strokeStyle=f.type==='p'?`rgba(100,200,255,${alpha+0.2})`:`rgba(255,220,50,${alpha+0.2})`;
+      ctx.lineWidth=1.5;ctx.strokeRect(px+1,py+1,CELL-2,CELL-2);ctx.lineWidth=1;
+    });
+  }
+// ── Flow ghost overlay ──────────────────────────────────────
+  if(showFlowGhost&&appMode==='edit'&&_hoverCell){
+    const{hx,hy}=_hoverCell;
+    const code=viewGet(hx,hy,vz);
+    const rW=28,rH=16;
+
+    const TERMINATORS=new Set([62,60,94,118,124,95,109,119,91,93,63,114,64,113,106,120]);
+
+    const cellCx=(x,y)=>({px:rW+(x-vx)*CELL+CELL/2,py:rH+(y-vy)*CELL+CELL/2});
+
+    // Outbound trace: returns array of chains [ [seg,...], ... ]
+    // Special cells:
+    //   # — end chain on #, skip one cell, recurse (gap in line)
+    //   ; — end chain on ;, scan invisibly to closing ;, recurse
+    //   " — draw through everything until closing ", then recurse normally
+    function traceRay(sx,sy,ddx,ddy,maxSteps=200,depth=0){
+      if(depth>50)return[];
+      const segs=[];let cx=sx,cy=sy;
+      for(let i=0;i<maxSteps;i++){
+        const nx=cx+ddx,ny=cy+ddy;
+        const nc=viewGet(nx,ny,vz);
+        const{px:x1,py:y1}=cellCx(cx,cy);
+        const{px:x2,py:y2}=cellCx(nx,ny);
+
+        if(nc===35){
+          // Draw to #, gap over skipped cell, recurse
+          segs.push({x1,y1,x2,y2});
+          const lx=nx+ddx*2,ly=ny+ddy*2;
+          const lc=viewGet(lx,ly,vz);
+          if(TERMINATORS.has(lc)&&lc!==35) return segs.length?[segs]:[];
+          const rest=traceRay(lx,ly,ddx,ddy,maxSteps,depth+1);
+          return segs.length?[segs,...rest]:rest;
+        }
+
+        if(nc===59){
+          // Draw to ;, scan invisibly to closing ;, recurse
+          segs.push({x1,y1,x2,y2});
+          let tx=nx+ddx,ty=ny+ddy;
+          for(let j=0;j<maxSteps;j++){
+            if(viewGet(tx,ty,vz)===59){
+              const rest=traceRay(tx+ddx,ty+ddy,ddx,ddy,maxSteps,depth+1);
+              return segs.length?[segs,...rest]:rest;
+            }
+            tx+=ddx; ty+=ddy;
+          }
+          return segs.length?[segs]:[];
+        }
+
+        if(nc===34){
+          // Draw to opening ", then draw through string contents to closing ",
+          // then recurse normally
+          segs.push({x1,y1,x2,y2});
+          let tx=nx+ddx,ty=ny+ddy;
+          for(let j=0;j<maxSteps;j++){
+            const sc=viewGet(tx,ty,vz);
+            const{px:sx1,py:sy1}=cellCx(tx-ddx,ty-ddy);
+            const{px:sx2,py:sy2}=cellCx(tx,ty);
+            segs.push({x1:sx1,y1:sy1,x2:sx2,y2:sy2});
+            if(sc===34){
+              const rest=traceRay(tx+ddx,ty+ddy,ddx,ddy,maxSteps,depth+1);
+              return segs.length?[segs,...rest]:rest;
+            }
+            tx+=ddx; ty+=ddy;
+          }
+          return segs.length?[segs]:[];
+        }
+
+        segs.push({x1,y1,x2,y2});
+        cx=nx;cy=ny;
+        if(TERMINATORS.has(nc))break;
+      }
+      return segs.length?[segs]:[];
+    }
+
+    // Inbound trace: walks outward from hovered cell looking for things pointing at us.
+    // ; toggles "tunnel mode" — inside a tunnel, directors are ignored (we're behind a ;).
+    // " toggles "string mode" — inside a string, directors are also ignored.
+    // # mid-path is drawn through (provenance tracing). Single # adjacent to us terminates.
+    function traceIncoming(ddx,ddy,maxSteps=200){
+      const pointsAtUs=nc=>{
+        if(ddx=== 1&&nc===60) return'cardinal';
+        if(ddx===-1&&nc===62) return'cardinal';
+        if(ddy=== 1&&nc===94) return'cardinal';
+        if(ddy===-1&&nc===118)return'cardinal';
+        if(ddy!==0&&nc===124) return'pipe';
+        if(ddx!==0&&nc===95)  return'underscore';
+        return null;
+      };
+
+      // Single # immediately adjacent: IP skips us, no feed
+      // ## immediately adjacent: cancels, IP lands on us, proceed
+      const adj=viewGet(hx+ddx,hy+ddy,vz);
+      if(adj===35){
+        if(viewGet(hx+ddx*2,hy+ddy*2,vz)!==35) return null;
+      }
+
+      const segs=[];
+      let cx=hx,cy=hy;
+      let tunneled=false; // inside ; ... ; section
+      let stringed=false; // inside " ... " section
+
+      for(let i=0;i<maxSteps;i++){
+        const nx=cx+ddx,ny=cy+ddy;
+        const nc=viewGet(nx,ny,vz);
+        const{px:x1,py:y1}=cellCx(cx,cy);
+        const{px:x2,py:y2}=cellCx(nx,ny);
+        segs.push({x1,y1,x2,y2});
+        cx=nx; cy=ny;
+
+        if(nc===59){ tunneled=!tunneled; continue; } // ; toggles tunnel mode
+        if(nc===34){ stringed=!stringed; continue; } // " toggles string mode
+
+        if(tunneled){ cx=nx; cy=ny; continue; }  // inside tunnel: skip drawing entirely
+        if(stringed) continue;                    // inside string: draw but skip checks
+        
+        const hit=pointsAtUs(nc);
+        if(hit) return{chains:[segs],hit};
+        if(TERMINATORS.has(nc)) break;
+      }
+      return null;
+    }
+
+    // Draws an array of chains — each as a separate continuous polyline.
+    function drawTrace(chains,dashed,alpha){
+      if(!chains.length)return;
+      ctx.save();
+      ctx.globalAlpha=alpha;
+      ctx.lineWidth=2;
+      ctx.lineCap='round';
+      if(dashed)ctx.setLineDash([4,5]);else ctx.setLineDash([]);
+      for(const segs of chains){
+        if(!segs.length)continue;
+        ctx.beginPath();
+        ctx.moveTo(segs[0].x1,segs[0].y1);
+        segs.forEach(s=>ctx.lineTo(s.x2,s.y2));
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    const GHOST_COLOR='rgba(255,200,80,1)';
+    const SOLID_COLOR='rgba(100,220,255,1)';
+    const DASH_COLOR ='rgba(255,120,120,1)';
+
+    // ── Outgoing traces ──────────────────────────────────────────
+    ctx.strokeStyle=GHOST_COLOR;
+    if(code===62) {drawTrace(traceRay(hx,hy, 1, 0),false,0.55);}      // >
+    else if(code===60) {drawTrace(traceRay(hx,hy,-1, 0),false,0.55);} // <
+    else if(code===94) {drawTrace(traceRay(hx,hy, 0,-1),false,0.55);} // ^
+    else if(code===118){drawTrace(traceRay(hx,hy, 0, 1),false,0.55);} // v
+    else if(code===124){                                                 // |
+      ctx.strokeStyle=SOLID_COLOR;drawTrace(traceRay(hx,hy, 0,-1),false,0.65);
+      ctx.strokeStyle=DASH_COLOR; drawTrace(traceRay(hx,hy, 0, 1),true, 0.65);
+    }
+    else if(code===95){                                                  // _
+      ctx.strokeStyle=SOLID_COLOR;drawTrace(traceRay(hx,hy,-1, 0),false,0.65);
+      ctx.strokeStyle=DASH_COLOR; drawTrace(traceRay(hx,hy, 1, 0),true, 0.65);
+    }
+    else if(code===119){                                                 // w
+      ctx.strokeStyle=GHOST_COLOR;
+      drawTrace(traceRay(hx,hy, 1, 0),false,0.4);
+      drawTrace(traceRay(hx,hy,-1, 0),false,0.4);
+      drawTrace(traceRay(hx,hy, 0,-1),false,0.4);
+      drawTrace(traceRay(hx,hy, 0, 1),false,0.4);
+    }
+
+    // ── Incoming traces ──────────────────────────────────────────
+    const incomingDirs=[
+      {ddx: 1,ddy: 0},
+      {ddx:-1,ddy: 0},
+      {ddx: 0,ddy: 1},
+      {ddx: 0,ddy:-1},
+    ];
+    for(const{ddx,ddy}of incomingDirs){
+      const result=traceIncoming(ddx,ddy);
+      if(!result)continue;
+      const{chains,hit}=result;
+      if(hit==='cardinal'){
+        ctx.strokeStyle=GHOST_COLOR;
+        drawTrace(chains,true,0.45);
+      }
+      else if(hit==='pipe'){
+        ctx.strokeStyle=(ddy===1)?SOLID_COLOR:DASH_COLOR;
+        drawTrace(chains,true,0.55);
+      }
+      else if(hit==='underscore'){
+        ctx.strokeStyle=(ddx===1)?SOLID_COLOR:DASH_COLOR;
+        drawTrace(chains,true,0.55);
+      }
+    }
+  }
+}
+
+
+/* canvas input */
+let dragAnchor=null;
+canvas.addEventListener('mousedown',e=>{
+  if(e.button!==0)return;const{cx,cy}=canvasCell(e);if(cx==null)return;
+  if(e.ctrlKey||e.metaKey||e.shiftKey){const k=`${cx},${cy},${vz}`;if(selSet.has(k))selSet.delete(k);else selSet.add(k);refresh();}
+  else if(appMode==='edit'){
+    _flushBurst();cursorX=cx;cursorY=cy;cursorZ=vz;dragAnchor={x:cx,y:cy};canvas.focus();
+    // Only scroll to follow cursor if click is in the safe interior (not in the edge-pan border)
+    const inBorder=cx<vx+EDGE_PAD||cx>vx+cols-1-EDGE_PAD||cy<vy+EDGE_PAD||cy>vy+rows-1-EDGE_PAD;
+    if(!inBorder)followCursor();
+    refresh();
+  }
+});
+canvas.addEventListener('mousemove',e=>{
+  if(!dragAnchor||!(e.buttons&1))return;const{cx,cy}=canvasCell(e);if(cx==null)return;
+  const x0=Math.min(dragAnchor.x,cx),x1=Math.max(dragAnchor.x,cx);
+  const y0=Math.min(dragAnchor.y,cy),y1=Math.max(dragAnchor.y,cy);
+  // Remove only cells from THIS z-level that were in the previous drag, then re-add current rect
+  for(const k of [...selSet])if(k.endsWith(`,${vz}`))selSet.delete(k);
+  for(let cy2=y0;cy2<=y1;cy2++)for(let cx2=x0;cx2<=x1;cx2++)selSet.add(`${cx2},${cy2},${vz}`);
+  refresh();
+});
+canvas.addEventListener('mouseup',()=>dragAnchor=null);
+// Double-click: centre viewport on that cell
+canvas.addEventListener('dblclick',e=>{
+  const{cx,cy}=canvasCell(e);if(cx==null)return;
+  vx=Math.max(negSpace?-1e9:0,cx-Math.floor(cols/2));
+  vy=Math.max(negSpace?-1e9:0,cy-Math.floor(rows/2));
+  refresh();
+});
+// Tooltip for non-printing characters + flow ghost hover tracking
+const _tt=document.getElementById('celltooltip');
+canvas.addEventListener('mousemove',e=>{
+  const{cx,cy}=canvasCell(e);
+  if(cx==null){_tt.style.display='none';if(_hoverCell){_hoverCell=null;if(showFlowGhost)drawGrid();}return;}
+  // Update hover cell for flow ghost
+  if(showFlowGhost&&appMode==='edit'){
+    const prev=_hoverCell;
+    _hoverCell={hx:cx,hy:cy};
+    if(!prev||prev.hx!==cx||prev.hy!==cy)drawGrid();
+  }
+  const S=appMode==='run'&&interp?interp.space:editSpace;
+  const c=S.get(cx,cy,vz);
+  if(c!==32&&(c<32||c===127||c>127)){
+    const name=c<32?` ${CTRL_NAMES[c]}`:c===127?' DEL':c>127?` (ext)`:'';
+    _tt.textContent=`(${cx},${cy}) #${c}${name}`;
+    _tt.style.display='block';
+    _tt.style.left=(e.clientX+14)+'px';
+    _tt.style.top=(e.clientY-8)+'px';
+  }else{_tt.style.display='none';}
+});
+canvas.addEventListener('mouseleave',()=>{_tt.style.display='none';if(_hoverCell){_hoverCell=null;if(showFlowGhost)drawGrid();}});
+canvas.addEventListener('keydown',e=>{
+  if(appMode!=='edit'||cursorX===null)return;
+  // Ctrl/Cmd shortcuts — handle before preventDefault
+  if(e.ctrlKey||e.metaKey){
+    if(e.key==='z'&&!e.shiftKey){doUndo();e.preventDefault();return;}
+    if(e.key==='y'||e.key==='Z'){doRedo();e.preventDefault();return;}
+    if(e.key==='c'){copySelection();e.preventDefault();return;}
+    if(e.key==='x'){copySelection();deleteSelection();e.preventDefault();return;}
+    if(e.key==='v'){pasteLastBlueprint();e.preventDefault();return;}
+    if(e.key==='f'||e.key==='F'){openFindBar();e.preventDefault();return;}
+    if((e.key==='b'||e.key==='B')&&!e.shiftKey){if(cursorX!==null)toggleBreakpoint(cursorX,cursorY,cursorZ);e.preventDefault();return;}
+    if((e.key==='b'||e.key==='B')&&e.shiftKey){if(cursorX!==null){const bp=breakpoints.find(b=>b.x===cursorX&&b.y===cursorY&&b.z===cursorZ);if(bp)openBpConfig(bp);}e.preventDefault();return;}
+  }
+  e.preventDefault();
+  const x=cursorX,y=cursorY,z=cursorZ;
+  switch(e.key){
+    case 'Escape':_flushBurst();cursorX=null;break;
+    case 'ArrowRight':cursorX++;break;case 'ArrowLeft':cursorX--;break;
+    case 'ArrowDown':cursorY++;break;case 'ArrowUp':cursorY--;break;
+    case 'PageUp':vz++;cursorZ=vz;break;
+    case 'PageDown':vz=negSpace?vz-1:Math.max(0,vz-1);cursorZ=vz;break;
+    case 'Delete':if(selSet.size){deleteSelection();break;}if(negSpace||(x>=0&&y>=0&&z>=0))viewUndoableSet(x,y,z,32,false);cursorX+=wDir.dx;cursorY+=wDir.dy;cursorZ+=wDir.dz;break;
+    case 'Backspace':if(negSpace||(x>=0&&y>=0&&z>=0))viewUndoableSet(x,y,z,32,false);cursorX-=wDir.dx;cursorY-=wDir.dy;cursorZ-=wDir.dz;break;
+    default:
+      if(e.key.length===1){
+        if(negSpace||(x>=0&&y>=0&&z>=0)){
+          const code=e.key.charCodeAt(0);
+          const wasAlready=viewGet(x,y,z)===code;
+          viewUndoableSet(x,y,z,code,true);
+          if(autoDir){
+            if(code===34&&!wasAlready){autoDirStringPaused=!autoDirStringPaused;renderWriteDirs();}
+            else if(code===39&&!autoDirStringPaused){autoDirSkipNext=true;renderWriteDirs();}
+            else if(!autoDirStringPaused){
+              if(autoDirSkipNext){autoDirSkipNext=false;renderWriteDirs();}
+              else if(AUTO_DIR_MAP[code]){wDir=WRITE_DIRS.find(d=>d.dx===AUTO_DIR_MAP[code].dx&&d.dy===AUTO_DIR_MAP[code].dy&&d.dz===AUTO_DIR_MAP[code].dz)||wDir;renderWriteDirs();}
+            }
+          }
+        }
+        cursorX+=wDir.dx;cursorY+=wDir.dy;cursorZ+=wDir.dz;
+      }
+  }
+  let hw=false;
+  if(!negSpace){
+    if(cursorX<0){cursorX=0;hw=true;}
+    if(cursorY<0){cursorY=0;hw=true;}
+    if(cursorZ<0){cursorZ=0;hw=true;}
+  }
+  if(hw)triggerShake();
+  followCursor();refresh();
+});
+function canvasCell(e){const r=canvas.getBoundingClientRect();const mx=(e.clientX-r.left)/uiScale-28,my=(e.clientY-r.top)/uiScale-16;if(mx<0||my<0)return{cx:null,cy:null};return{cx:vx+Math.floor(mx/cellSize),cy:vy+Math.floor(my/cellSize)};}
+function pasteCharAtCursor(code){
+  if(appMode!=='edit')return;
+  const x=cursorX!==null?cursorX:vx,y=cursorY!==null?cursorY:vy,z=cursorZ!==null?cursorZ:vz;
+  if(negSpace||(x>=0&&y>=0&&z>=0))viewUndoableSet(x,y,z,code,false);
+  if(cursorX!==null){
+    cursorX+=wDir.dx;cursorY+=wDir.dy;cursorZ+=wDir.dz;
+    if(!negSpace){if(cursorX<0)cursorX=0;if(cursorY<0)cursorY=0;if(cursorZ<0)cursorZ=0;}
+    followCursor();
+  }
+  refresh();
+}
+

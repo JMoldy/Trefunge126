@@ -1,5 +1,3 @@
-// ── Theme definitions ────────────────────────────────────
-
 const THEMES = {
   ocean:{
     name:'Ocean Dark',
@@ -244,3 +242,4 @@ const THEMES = {
     special:'win98',
   },
 };
+

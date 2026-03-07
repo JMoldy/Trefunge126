@@ -666,14 +666,18 @@ class IP{
     this.id=_uid++;this.x=0;this.y=0;this.z=0;this.dx=1;this.dy=0;this.dz=0;
     this.toss=new Stack();this.soss=[];this.sx=0;this.sy=0;this.sz=0;
     this.stringMode=false;this.alive=true;this._fork=null;
+    this.rotAxis={x:0,y:0,z:1}; // rotation axis for [ and ]
     this.hue=Math.floor(Math.random()*360);this.color=`hsl(${this.hue},80%,68%)`;
     this.fp=new Map();          // per-IP fingerprint handler stacks
     this.fpCache=new Array(26).fill(null); // A-Z fast cache: current top handler or null
     this.tracing=false;         // per-IP trace enabled
     this.traceLog=[];           // ring buffer of trace entries
+    this.parent = -1            // for setting up IIPC fingerprint
+    this.dormant = false        // ditto
   }
   fork(){
     const c=new IP();
+    c.parent = this.id;
     c.x=this.x;c.y=this.y;c.z=this.z;
     c.dx=-this.dx;c.dy=-this.dy;c.dz=-this.dz;
     c.toss=this.toss.clone();c.soss=this.soss.map(s=>s.clone());
@@ -681,220 +685,786 @@ class IP{
     // Deep-copy per-IP fingerprint stacks and cache
     this.fp.forEach((stk,k)=>c.fp.set(k,[...stk]));
     c.fpCache=this.fpCache.slice();
-    c.tracing=this.tracing; // child inherits parent's trace state
+    c.rotAxis={...this.rotAxis}; // child inherits rotation axis
+    if(this._fwd){c._fwd={...this._fwd};c._up={...this._up};c._right={...this._right};}
+    c.tracing=this.tracing;
     return c;
   }
 }
 
+/* ═══════════════════════════════════════════════════════════
+   Fingerprint registry
+   ═══════════════════════════════════════════════════════════
 
-// ── Fingerprint library builder ───────────────────────────────
-// Called once per InstructionExecutor instance.
-// `self` is the InstructionExecutor (provides this._reflect, this.I, etc.)
-// Returns the libs Map used by ( and ) to load/unload fingerprints.
+   How it works:
+     Each fp/*.js file calls FP_REGISTRY.push(fn) with a
+     registration function. When the interpreter starts,
+     _buildLibs() calls every registration function with
+     reg.call(this, libs), so inside each fp file:
+       - `this`  is the InstructionExecutor
+       - `libs`  is the Map being built (id → instruction table)
 
-function buildLibs(self) {
-  const libs=new Map();
-  const nul={};for(let c=65;c<=90;c++)nul[c]=ip=>self._reflect(ip);libs.set(0x4E554C4C,nul);
-  libs.set(0x524F4D41,{67:ip=>ip.toss.push(100),68:ip=>ip.toss.push(500),73:ip=>ip.toss.push(1),76:ip=>ip.toss.push(50),77:ip=>ip.toss.push(1000),86:ip=>ip.toss.push(5),88:ip=>ip.toss.push(10)});
-  libs.set(0x4D4F4455,{
-    77:ip=>{const b=ip.toss.pop(),a=ip.toss.pop();ip.toss.push(b?((a%b)+b)%b:0)},  // M floored
-    82:ip=>{const b=ip.toss.pop(),a=ip.toss.pop();ip.toss.push(b?(a%b)|0:0)},       // R C99 signed
-    85:ip=>{const b=ip.toss.pop(),a=ip.toss.pop();if(!b){ip.toss.push(0);return}const r=a%b;ip.toss.push(r<0?(r+Math.abs(b))|0:r|0)} // U always non-negative
-  });
-  libs.set(0x424F4F4C,{65:ip=>{const b=ip.toss.pop(),a=ip.toss.pop();ip.toss.push(a&b)},78:ip=>{ip.toss.push(~ip.toss.pop())},79:ip=>{const b=ip.toss.pop(),a=ip.toss.pop();ip.toss.push(a|b)},88:ip=>{const b=ip.toss.pop(),a=ip.toss.pop();ip.toss.push(a^b)}});
-  const hs=Date.now(),hm=new Map();
-  libs.set(0x48525449,{69:ip=>hm.delete(ip.id),71:ip=>ip.toss.push(1),77:ip=>hm.set(ip.id,performance.now()*1000|0),83:ip=>ip.toss.push(((Date.now()-hs)/1000)|0),84:ip=>{const m=hm.get(ip.id);if(m==null){self._reflect(ip);return}ip.toss.push((performance.now()*1000|0)-m)}});
-  // ── Helper closures shared across fingerprints ──────────
-  const popStr=ip=>{const d=ip.toss.d,i=d.lastIndexOf(0);let chars;if(i<0){chars=d.splice(0);}else{chars=d.splice(i+1);d.pop();}return chars.reverse().map(c=>String.fromCharCode(c)).join('');};
-  const pushStr=(ip,s)=>{ip.toss.push(0);for(let i=s.length-1;i>=0;i--)ip.toss.push(s.charCodeAt(i));};
-  
-  // BASE 0x42415345 — I/O in other bases
-  libs.set(0x42415345,{
-    66:ip=>{const n=ip.toss.pop();self.output+=(n>>>0).toString(2)+' ';},          // B binary
-    72:ip=>{const n=ip.toss.pop();self.output+=(n>>>0).toString(16).toUpperCase()+' ';}, // H hex
-    73:ip=>{const b=ip.toss.pop();const s=self._readLine().trim();const v=parseInt(s,b);ip.toss.push(isNaN(v)?0:v);}, // I read
-    78:ip=>{const b=ip.toss.pop(),n=ip.toss.pop();if(b<2||b>36){self._reflect(ip);return}self.output+=(n<0?'-':'')+Math.abs(n).toString(b).toUpperCase()+' ';},
-    79:ip=>{const n=ip.toss.pop();self.output+=(n>>>0).toString(8)+' ';},          // O octal
-  });
-  
-  // FRTH 0x46525448 — Forth stack ops
-  libs.set(0x46525448,{
-    68:ip=>{ip.toss.push(ip.toss.d.length);},                                       // D depth
-    76:ip=>{const n=ip.toss.pop(),d=ip.toss.d;                                      // L roll
-      if(n===0)return;
-      if(n>0){const item=d.splice(d.length-1-n,1)[0]??0;d.push(item);}
-      else{const item=d.pop()??0;d.splice(Math.max(0,d.length+n),0,item);}},
-    79:ip=>{const b=ip.toss.pop(),a=ip.toss.pop();ip.toss.push(a);ip.toss.push(b);ip.toss.push(a);}, // O over
-    80:ip=>{const n=ip.toss.pop();if(n<0){self._reflect(ip);return}                 // P pick
-      ip.toss.push(ip.toss.d[ip.toss.d.length-1-n]??0);},
-    82:ip=>{const c=ip.toss.pop(),b=ip.toss.pop(),a=ip.toss.pop();                 // R rot
-      ip.toss.push(b);ip.toss.push(c);ip.toss.push(a);},
-  });
-  
-  // IMTH 0x494d5448 — Integer math
-  libs.set(0x494d5448,{
-    65:ip=>{const n=ip.toss.pop();if(n<0){self._reflect(ip);return}                 // A average
-      let s=0;for(let i=0;i<n;i++)s+=ip.toss.pop();ip.toss.push(n?Math.round(s/n):0);},
-    66:ip=>{ip.toss.push(Math.abs(ip.toss.pop()));},                                 // B abs
-    67:ip=>{ip.toss.push(ip.toss.pop()*100);},                                       // C *100
-    68:ip=>{const n=ip.toss.pop();ip.toss.push(n>0?n-1:n<0?n+1:0);},               // D decrease toward 0
-    69:ip=>{ip.toss.push(ip.toss.pop()*10000);},                                     // E *10000
-    70:ip=>{let n=ip.toss.pop(),f=1;if(n<0){self._reflect(ip);return}               // F factorial
-      for(let i=2;i<=n;i++)f*=i;ip.toss.push(f|0);},
-    71:ip=>{const n=ip.toss.pop();ip.toss.push(n>0?1:n<0?-1:0);},                  // G sign
-    72:ip=>{ip.toss.push(ip.toss.pop()*1000);},                                      // H *1000
-    73:ip=>{const n=ip.toss.pop();ip.toss.push(n>0?n+1:n<0?n-1:0);},               // I increase away from 0
-    76:ip=>{const c=ip.toss.pop(),n=ip.toss.pop();ip.toss.push(c>=0?n<<c:n>>(-c));}, // L shift left
-    78:ip=>{const n=ip.toss.pop();if(n<=0){self._reflect(ip);return}                // N min
-      let m=ip.toss.pop();for(let i=1;i<n;i++){const v=ip.toss.pop();if(v<m)m=v;}ip.toss.push(m);},
-    82:ip=>{const c=ip.toss.pop(),n=ip.toss.pop();ip.toss.push(c>=0?n>>c:n<<(-c));}, // R shift right
-    83:ip=>{const n=ip.toss.pop();if(n<0){self._reflect(ip);return}                 // S sum
-      let s=0;for(let i=0;i<n;i++)s+=ip.toss.pop();ip.toss.push(s|0);},
-    84:ip=>{ip.toss.push(ip.toss.pop()*10);},                                        // T *10
-    85:ip=>{const n=ip.toss.pop()>>>0;self.output+=n+' ';},                          // U unsigned print
-    88:ip=>{const n=ip.toss.pop();if(n<=0){self._reflect(ip);return}                // X max
-      let m=ip.toss.pop();for(let i=1;i<n;i++){const v=ip.toss.pop();if(v>m)m=v;}ip.toss.push(m);},
-    90:ip=>{ip.toss.push(-ip.toss.pop());},                                           // Z negate
-  });
-  
-  // STCK 0x5354434b — Stack manipulation
-  libs.set(0x5354434b,{
-    66:ip=>{const n=ip.toss.pop(),v=ip.toss.pop(),d=ip.toss.d;                      // B bury
-      if(n>=0){if(n>d.length){self._reflect(ip);return}d.splice(d.length-n,0,v);}
-      else{for(let i=0;i<-n;i++)d.push(0);d.push(v);}},
-    67:ip=>{ip.toss.push(ip.toss.d.length);},                                        // C count
-    68:ip=>{const n=ip.toss.pop(),d=ip.toss.d,orig=d.slice();                       // D dup top n
-      for(let i=0;i<n;i++)d.push(orig[orig.length-n+i]??0);},
-    78:ip=>{const n=ip.toss.pop(),d=ip.toss.d;                                      // N reverse n
-      const seg=d.splice(d.length-n).reverse();seg.forEach(v=>d.push(v));},
-    82:ip=>{ip.toss.d.reverse();},                                                    // R reverse all
-    83:ip=>{const d=ip.toss.d;if(d.length<2)return;                                 // S dup second
-      const b=d[d.length-1],a=d[d.length-2];d.splice(d.length-1,0,a);},
-    84:ip=>{const d=ip.toss.d;if(d.length<3)return;                                 // T swap 2nd+3rd
-      const tmp=d[d.length-2];d[d.length-2]=d[d.length-3];d[d.length-3]=tmp;},
-    85:ip=>{const d=ip.toss.d,n=ip.toss.pop();let dropped=0;                        // U drop until n
-      while(d.length&&d[d.length-1]!==n){d.pop();dropped++;}
-      if(!d.length){self._reflect(ip);return}ip.toss.push(dropped);},
-  });
-  
-  // STRN 0x5354524E — String functions
-  libs.set(0x5354524E,{
-    65:ip=>{const a=popStr(ip),b=popStr(ip);pushStr(ip,a+b);},                      // A append
-    67:ip=>{const a=popStr(ip),b=popStr(ip);ip.toss.push(a<b?-1:a>b?1:0);},        // C compare
-    68:ip=>{self.output+=popStr(ip);},                                                // D display
-    70:ip=>{const hay=popStr(ip),needle=popStr(ip);                                  // F find (top=haystack, second=needle)
-      const i=hay.indexOf(needle);
-      if(i<0){ip.toss.push(0);return;}pushStr(ip,hay.slice(i));},
-    71:ip=>{const v=self._popCoords(ip);let s='',x=v.x+ip.sx,y=v.y+ip.sy,z=v.z+ip.sz,ch,lim=0;
-      while((ch=self.space.get(x,y,z))!==0&&lim++<65536){s+=String.fromCharCode(ch);x++;}pushStr(ip,s);},
-    73:ip=>{pushStr(ip,self._readLine());},                                           // I input
-    76:ip=>{const n=ip.toss.pop(),s=popStr(ip);pushStr(ip,s.slice(0,Math.max(0,n)));}, // L left n
-    77:ip=>{const n=ip.toss.pop(),start=ip.toss.pop(),s=popStr(ip);                 // M mid
-      if(start<0||start>s.length){self._reflect(ip);return}
-      pushStr(ip,s.slice(start,start+Math.max(0,n)));},
-    78:ip=>{const s=popStr(ip);pushStr(ip,s);ip.toss.push(s.length);},              // N length
-    80:ip=>{const v=self._popCoords(ip),s=popStr(ip);                               // P: consume string, write to space
-      const ox=v.x+ip.sx,oy=v.y+ip.sy,oz=v.z+ip.sz;
-      for(let i=0;i<s.length;i++)self.space.set(ox+i,oy,oz,s.charCodeAt(i));
-      self.space.set(ox+s.length,oy,oz,0);},
-    82:ip=>{const n=ip.toss.pop(),s=popStr(ip);pushStr(ip,s.slice(Math.max(0,s.length-n)));}, // R right n
-    83:ip=>{pushStr(ip,''+ip.toss.pop());},                                           // S number to string
-    86:ip=>{const s=popStr(ip);ip.toss.push(parseInt(s,10)||0);},                   // V value from string
-  });
-  
-  // TIME 0x54494D45 — Time functions
-  {
-    let _timeGMT=false;
-    const _d=()=>_timeGMT?{
-      D:()=>new Date().getUTCDate(),F:()=>{const n=new Date();return Math.floor((n-new Date(n.getUTCFullYear(),0,0))/864e5)-1;},
-      H:()=>new Date().getUTCHours(),M:()=>new Date().getUTCMinutes(),
-      O:()=>new Date().getUTCMonth()+1,S:()=>new Date().getUTCSeconds(),
-      W:()=>new Date().getUTCDay()||7,Y:()=>new Date().getUTCFullYear(),
-    }:{
-      D:()=>new Date().getDate(),F:()=>{const n=new Date();return Math.floor((n-new Date(n.getFullYear(),0,0))/864e5)-1;},
-      H:()=>new Date().getHours(),M:()=>new Date().getMinutes(),
-      O:()=>new Date().getMonth()+1,S:()=>new Date().getSeconds(),
-      W:()=>new Date().getDay()||7,Y:()=>new Date().getFullYear(),
-    };
-    libs.set(0x54494D45,{
-      68:ip=>{ip.toss.push(_d().D());},   // D day of month
-      70:ip=>{ip.toss.push(_d().F());},   // F day of year
-      71:ip=>{_timeGMT=true;},            // G set GMT
-      72:ip=>{ip.toss.push(_d().H());},   // H hours
-      76:ip=>{_timeGMT=false;},           // L set local
-      77:ip=>{ip.toss.push(_d().M());},   // M minutes
-      79:ip=>{ip.toss.push(_d().O());},   // O month
-      83:ip=>{ip.toss.push(_d().S());},   // S seconds
-      87:ip=>{ip.toss.push(_d().W());},   // W day of week (1=Sun)
-      89:ip=>{ip.toss.push(_d().Y());},   // Y year
-    });
+   To add a new fingerprint: create fp/XXXX.js and push onto
+   FP_REGISTRY. No other file needs to change.
+
+   Load order: fingerprints.js must come before all fp/*.js,
+   which must all come before interpreter.js. bundle.rb enforces
+   this via Dir.glob order.
+
+   String helpers (popStr / pushStr):
+     The null-terminated Funge-98 string convention is used by
+     STRN and any fingerprint that passes strings on the stack.
+     These helpers are defined here so any fingerprint can use
+     them without reimplementing or duplicating.
+
+       popStr(ip)     — pops a null-terminated string off TOSS,
+                        returns a JS string (most-recent char on top)
+       pushStr(ip, s) — pushes a null-terminated string onto TOSS
+                        (null first, then chars right-to-left so the
+                        first char ends up on top)
+   ═══════════════════════════════════════════════════════════ */
+
+const FP_REGISTRY = [];
+
+// Pop a null-terminated Funge string from TOSS.
+// Stack layout (top = right): ... 0 c1 c2 c3   <- top is last char
+// Returns the chars between TOS and the nearest 0 as a JS string.
+// If no 0 is found, consumes the entire stack (treats bottom as implicit 0).
+function popStr(ip) {
+  const d = ip.toss.d;
+  const i = d.lastIndexOf(0);
+  let chars;
+  if (i < 0) {
+    chars = d.splice(0); // no null found -- consume everything
+  } else {
+    chars = d.splice(i + 1); // take everything above the null
+    d.pop();                  // discard the null itself
   }
-  
-  // DATE 0x44415445 — Date arithmetic
-  {
-    // Proleptic Gregorian, historical year numbering (no year 0: -1=1BC)
-    // Convert to astronomical before JD math, back after
-    const toJD=(y,m,d)=>{const ay=y<0?y+1:y;const a=Math.floor((14-m)/12),yr=ay+4800-a,mo=m+12*a-3;return d+Math.floor((153*mo+2)/5)+365*yr+Math.floor(yr/4)-Math.floor(yr/100)+Math.floor(yr/400)-32045;};
-    const fromJD=jd=>{const a=jd+32044,b=Math.floor((4*a+3)/146097),c=a-Math.floor(146097*b/4);const dd=Math.floor((4*c+3)/1461),e=c-Math.floor(1461*dd/4),m=Math.floor((5*e+2)/153);let y=100*b+dd-4800+Math.floor(m/10);if(y<=0)y--;return{y,m:m+3-12*Math.floor(m/10),d:e-Math.floor((153*m+2)/5)+1};};
-    // Leap year check using astronomical year
-    const isLeap=y=>{const ay=y<0?y+1:y;return ay%4===0&&(ay%100!==0||ay%400===0);};
-    const daysInMonth=(y,m)=>{if(m<1||m>12)return 0;return[0,31,isLeap(y)?29:28,31,30,31,30,31,31,30,31,30,31][m];};
-    const validDate=(y,m,d)=>y!==0&&m>=1&&m<=12&&d>=1&&d<=daysInMonth(y,m);
-    libs.set(0x44415445,{
-      65:ip=>{const days=ip.toss.pop(),d=ip.toss.pop(),m=ip.toss.pop(),y=ip.toss.pop();
-        const r=fromJD(toJD(y,m,d)+days);ip.toss.push(r.y);ip.toss.push(r.m);ip.toss.push(r.d);},
-      67:ip=>{const r=fromJD(ip.toss.pop());ip.toss.push(r.y);ip.toss.push(r.m);ip.toss.push(r.d);},
-      68:ip=>{const d1=ip.toss.pop(),m1=ip.toss.pop(),y1=ip.toss.pop(),d2=ip.toss.pop(),m2=ip.toss.pop(),y2=ip.toss.pop();ip.toss.push(toJD(y2,m2,d2)-toJD(y1,m1,d1));},
-      74:ip=>{const d=ip.toss.pop(),m=ip.toss.pop(),y=ip.toss.pop();if(!validDate(y,m,d)){self._reflect(ip);return}ip.toss.push(toJD(y,m,d));},
-      84:ip=>{const doy=ip.toss.pop(),y=ip.toss.pop();if(y===0){self._reflect(ip);return}const jan1=toJD(y,1,1),maxDoy=toJD(y,12,31)-jan1+1;if(doy<1||doy>maxDoy){self._reflect(ip);return}const r=fromJD(jan1+doy);ip.toss.push(r.y);ip.toss.push(r.m);ip.toss.push(r.d);},
-      87:ip=>{const d=ip.toss.pop(),m=ip.toss.pop(),y=ip.toss.pop();ip.toss.push(toJD(y,m,d)%7);},
-      89:ip=>{const d=ip.toss.pop(),m=ip.toss.pop(),y=ip.toss.pop();if(!validDate(y,m,d)){self._reflect(ip);return}ip.toss.push(toJD(y,m,d)-toJD(y,1,1));},
-    });
-  }
-  
-  {const refc=[];libs.set(0x52454643,{
-    82:ip=>{const v=self._popCoords(ip);refc.push(v);ip.toss.push(refc.length-1);},
-    68:ip=>{const id=ip.toss.pop();if(!refc[id]){self._reflect(ip);return}const v=refc[id];ip.toss.push(v.x);ip.toss.push(v.y);if(self.I.dims>=3)ip.toss.push(v.z);}
-  });}
-  return libs;
-  
+  return chars.reverse().map(c => String.fromCharCode(c)).join('');
 }
 
+// Push a JS string onto TOSS as a null-terminated Funge string.
+// Pushes null first, then chars right-to-left so first char is on top.
+// Stack result (top = right): ... 0 cN ... c2 c1
+function pushStr(ip, s) {
+  ip.toss.push(0);
+  for (let i = s.length - 1; i >= 0; i--) ip.toss.push(s.charCodeAt(i));
+}
+
+// Called once by InstructionExecutor constructor to build the fingerprint map.
+// Each registration function receives (libs) with `this` = InstructionExecutor.
+function buildLibs() {
+  const libs = new Map();
+  for (const reg of FP_REGISTRY) reg.call(this, libs);
+  return libs;
+}
+
+/* BASE 0x42415345
+   I/O in arbitrary numeric bases.
+
+   B  print TOS as unsigned binary (base 2), space-terminated
+   H  print TOS as unsigned hex (base 16), space-terminated
+   I  read a string from input, interpret as integer in given base
+   N  print TOS as integer in given base (base on stack, then value)
+   O  print TOS as unsigned octal (base 8), space-terminated */
+FP_REGISTRY.push(function(libs) {
+  libs.set(0x42415345, {
+    66: ip => { const n = ip.toss.pop(); this.output += (n >>> 0).toString(2)  + ' '; },     // B binary
+    72: ip => { const n = ip.toss.pop(); this.output += (n >>> 0).toString(16).toUpperCase() + ' '; }, // H hex
+    73: ip => {                                                                               // I read in base
+      const b = ip.toss.pop();
+      const s = this._readLine().trim();
+      const v = parseInt(s, b);
+      ip.toss.push(isNaN(v) ? 0 : v);
+    },
+    78: ip => {                                                                               // N print in base
+      const b = ip.toss.pop(), n = ip.toss.pop();
+      if (b < 2 || b > 36) { this._reflect(ip); return; }
+      this.output += (n < 0 ? '-' : '') + Math.abs(n).toString(b).toUpperCase() + ' ';
+    },
+    79: ip => { const n = ip.toss.pop(); this.output += (n >>> 0).toString(8)  + ' '; },     // O octal
+  });
+});
+
+/* BOOL 0x424F4F4C
+   Bitwise boolean operations on integers.
+   A  AND  (a & b)
+   N  NOT  (~a, bitwise complement)
+   O  OR   (a | b)
+   X  XOR  (a ^ b) */
+FP_REGISTRY.push(function(libs) {
+  libs.set(0x424F4F4C, {
+    65: ip => { const b = ip.toss.pop(), a = ip.toss.pop(); ip.toss.push(a & b); }, // A AND
+    78: ip => { ip.toss.push(~ip.toss.pop()); },                                    // N NOT
+    79: ip => { const b = ip.toss.pop(), a = ip.toss.pop(); ip.toss.push(a | b); }, // O OR
+    88: ip => { const b = ip.toss.pop(), a = ip.toss.pop(); ip.toss.push(a ^ b); }, // X XOR
+  });
+});
+
+/* DATE 0x44415445
+   Date arithmetic using Julian Day Numbers (JDN).
+   All dates use the proleptic Gregorian calendar with historical
+   year numbering: there is no year 0 (year -1 = 1 BC).
+
+   Internally we convert to astronomical year numbering before
+   JDN math (astronomical adds year 0, so astro(-1) = hist(-1)+1 = 0),
+   then convert back for output.
+
+   Stack convention: dates are pushed/popped as (y, m, d) with
+   y on bottom — so d is on top when popping.
+
+   A  add days    — (y m d n -- y' m' d')  add n days to date
+   C  from JDN    — (jdn -- y m d)  convert Julian Day Number to date
+   D  difference  — (y2 m2 d2 y1 m1 d1 -- n)  days between dates (top date minus bottom date)
+                    Stack order: d1 is deepest, d2 is on top.
+   J  to JDN      — (y m d -- jdn)  convert date to Julian Day Number; reflects if invalid
+   T  from day-of-year — (y doy -- y m d)  1-indexed; reflects if year=0 or doy out of range
+   W  day of week — (y m d -- n)  0=Sunday through 6=Saturday (raw JDN mod 7)
+   Y  day of year — (y m d -- n)  0-indexed; reflects if invalid date */
+FP_REGISTRY.push(function(libs) {
+
+  // Convert (historical year, month, day) to Julian Day Number.
+  // Uses astronomical year internally (hist year -1 -> astro year 0).
+  const toJD = (y, m, d) => {
+    const ay = y < 0 ? y + 1 : y; // historical -> astronomical
+    const a = Math.floor((14 - m) / 12);
+    const yr = ay + 4800 - a;
+    const mo = m + 12 * a - 3;
+    return d + Math.floor((153 * mo + 2) / 5) + 365 * yr
+      + Math.floor(yr / 4) - Math.floor(yr / 100) + Math.floor(yr / 400) - 32045;
+  };
+
+  // Convert Julian Day Number back to (historical year, month, day).
+  const fromJD = jd => {
+    const a  = jd + 32044;
+    const b  = Math.floor((4 * a + 3) / 146097);
+    const c  = a - Math.floor(146097 * b / 4);
+    const dd = Math.floor((4 * c + 3) / 1461);
+    const e  = c - Math.floor(1461 * dd / 4);
+    const m  = Math.floor((5 * e + 2) / 153);
+    let y = 100 * b + dd - 4800 + Math.floor(m / 10);
+    if (y <= 0) y--; // astronomical -> historical (skip year 0)
+    return { y, m: m + 3 - 12 * Math.floor(m / 10), d: e - Math.floor((153 * m + 2) / 5) + 1 };
+  };
+
+  // Leap year test using astronomical year.
+  const isLeap = y => { const ay = y < 0 ? y + 1 : y; return ay % 4 === 0 && (ay % 100 !== 0 || ay % 400 === 0); };
+
+  const daysInMonth = (y, m) => {
+    if (m < 1 || m > 12) return 0;
+    return [0, 31, isLeap(y) ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][m];
+  };
+
+  const validDate = (y, m, d) => y !== 0 && m >= 1 && m <= 12 && d >= 1 && d <= daysInMonth(y, m);
+
+  libs.set(0x44415445, {
+    65: ip => {                                                           // A add days
+      const days = ip.toss.pop(), d = ip.toss.pop(), m = ip.toss.pop(), y = ip.toss.pop();
+      const r = fromJD(toJD(y, m, d) + days);
+      ip.toss.push(r.y); ip.toss.push(r.m); ip.toss.push(r.d);
+    },
+    67: ip => {                                                           // C from JDN
+      const r = fromJD(ip.toss.pop());
+      ip.toss.push(r.y); ip.toss.push(r.m); ip.toss.push(r.d);
+    },
+    68: ip => {
+     const d2 = ip.toss.pop(), m2 = ip.toss.pop(), y2 = ip.toss.pop(); // top date
+     const d1 = ip.toss.pop(), m1 = ip.toss.pop(), y1 = ip.toss.pop(); // bottom date
+      ip.toss.push(toJD(y1, m1, d1) - toJD(y2, m2, d2));               // bottom - top
+    },
+    74: ip => {                                                           // J to JDN
+      const d = ip.toss.pop(), m = ip.toss.pop(), y = ip.toss.pop();
+      if (!validDate(y, m, d)) { this._reflect(ip); return; }
+      ip.toss.push(toJD(y, m, d));
+    },
+    84: ip => {                                                           // T from day-of-year (1-indexed)
+      const doy = ip.toss.pop(), y = ip.toss.pop();
+      if (y === 0) { this._reflect(ip); return; }
+      const jan1   = toJD(y, 1, 1);
+      const maxDoy = toJD(y, 12, 31) - jan1 + 1;
+      if (doy < 1 || doy > maxDoy) { this._reflect(ip); return; }
+      const r = fromJD(jan1 + doy); // doy is 1-indexed, JDN is absolute
+      ip.toss.push(r.y); ip.toss.push(r.m); ip.toss.push(r.d);
+    },
+    87: ip => {                                                           // W day of week (0=Sun)
+      const d = ip.toss.pop(), m = ip.toss.pop(), y = ip.toss.pop();
+      ip.toss.push(toJD(y, m, d) % 7);
+    },
+    89: ip => {                                                           // Y day of year (0-indexed)
+      const d = ip.toss.pop(), m = ip.toss.pop(), y = ip.toss.pop();
+      if (!validDate(y, m, d)) { this._reflect(ip); return; }
+      ip.toss.push(toJD(y, m, d) - toJD(y, 1, 1));
+    },
+  });
+});
+
+/* FRTH 0x46525448
+   Forth-style stack operations beyond what core Funge-98 provides.
+
+   D  depth  — push the current stack depth
+   L  roll   — rotate the stack (see below)
+   O  over   — push a copy of the second item: (a b -- a b a)
+   P  pick   — push a copy of the nth item from top (0=top, 1=second, ...)
+   R  rot    — rotate top three: (a b c -- b c a)
+
+   L (roll) semantics:
+     Positive n: lift the nth item from the top (1-indexed) to the top.
+       n=1 = no-op, n=2 = swap, n=3 = rot.
+       e.g. n=3 on [..., a, b, c, d, e] (top=e): removes c, pushes it → [..., a, b, d, e, c]
+     Negative n: bury the top item |n| positions below the new top.
+       n=-1 = swap, n=-2 = insert two below top, etc.
+     n=0: no-op. */
+FP_REGISTRY.push(function(libs) {
+  libs.set(0x46525448, {
+    68: ip => ip.toss.push(ip.toss.d.length),                            // D depth
+    76: ip => {                                                           // L roll
+      const n = ip.toss.pop(), d = ip.toss.d;
+      if (n === 0) return;
+      if (n > 0) {
+        const item = d.splice(Math.max(0, d.length - n), 1)[0] ?? 0;
+        d.push(item);
+      } else {
+        const item = d.pop() ?? 0;
+        d.splice(Math.max(0, d.length + n), 0, item);
+      }
+    },
+    79: ip => {                                                           // O over (a b -- a b a)
+      const b = ip.toss.pop(), a = ip.toss.pop();
+      ip.toss.push(a); ip.toss.push(b); ip.toss.push(a);
+    },
+    80: ip => {                                                           // P pick (0=top)
+      const n = ip.toss.pop();
+      if (n < 0) { this._reflect(ip); return; }
+      ip.toss.push(ip.toss.d[ip.toss.d.length - 1 - n] ?? 0);
+    },
+    82: ip => {                                                           // R rot (a b c -- b c a)
+      const c = ip.toss.pop(), b = ip.toss.pop(), a = ip.toss.pop();
+      ip.toss.push(b); ip.toss.push(c); ip.toss.push(a);
+    },
+  });
+});
+
+/* HRTI 0x48525449
+   High-Resolution Timer Interface.
+   Provides microsecond-precision timing using performance.now().
+
+   Each IP has its own independent mark (stored by IP id).
+
+   E  erase mark  — delete this IP's stored mark
+   G  granularity — push 1 (we have microsecond resolution)
+   M  mark        — record current time for this IP
+   S  second      — push seconds elapsed since interpreter started
+   T  timer       — push microseconds since this IP's last mark (reflects if no mark) */
+FP_REGISTRY.push(function(libs) {
+  const startMs = Date.now();          // wall-clock ms at interpreter load
+  const marks   = new Map();           // ipId -> performance.now() snapshot (microseconds)
+
+  libs.set(0x48525449, {
+    69: ip => marks.delete(ip.id),                                                            // E erase
+    71: ip => ip.toss.push(1),                                                                // G granularity (1 microsecond)
+    77: ip => marks.set(ip.id, performance.now() * 1000 | 0),                                // M mark
+    83: ip => ip.toss.push(((Date.now() - startMs) / 1000) | 0),                             // S seconds since start
+    84: ip => {                                                                               // T timer
+      const m = marks.get(ip.id);
+      if (m == null) { this._reflect(ip); return; }
+      ip.toss.push((performance.now() * 1000 | 0) - m);
+    },
+  });
+});
+
+/* IIPC 0x49495043
+   Inter-IP communication. Requires ip.parent and ip.dormant on the IP class,
+   and step() must keep dormant IPs in the cycle (skip execute+advance only).
+
+   A  ( -- n)    Push ancestor (parent) IP's unique id
+   D  ( -- )     Go dormant; IP suspends until another IP uses P or G on it
+   G  (i -- n)   Pop top of IP i's stack onto this stack; wakes IP i
+   I  ( -- n)    Push this IP's unique id
+   L  (i -- n)   Peek top of IP i's stack (non-destructive copy); does not wake
+   P  (n i -- )  Push n onto IP i's stack; wakes IP i */
+FP_REGISTRY.push(function(libs) {
+
+  const findIP = (interp, id) => (interp.ips.find(p => p.id === id)) ?? null;
+
+  libs.set(0x49495043, {
+    73: ip => { ip.toss.push(ip.id); },                                  // I own id
+    65: ip => { ip.toss.push(ip.parent); },                              // A parent id
+    68: ip => {                                                          // D go dormant
+      this.I._advance(ip);   // move off D before sleeping
+      ip.dormant = true;
+      ip._skipAdvance = true; // skip the normal end-of-tick advance
+    },                                    
+    76: ip => {                                                           // L peek
+      const id = ip.toss.pop();
+      const target = findIP(this.I, id);
+      if (!target) { this._reflect(ip); return; }
+      const v = target.toss.len ? target.toss.d[target.toss.d.length - 1] : 0;
+      ip.toss.push(v);
+    },
+    71: ip => {                                                           // G pop + wake
+      const id = ip.toss.pop();
+      const target = findIP(this.I, id);
+      if (!target) { this._reflect(ip); return; }
+      ip.toss.push(target.toss.pop());
+      target._wakeup = true;
+      console.log('setting _wakeup on', target.id, target._wakeup);
+    },
+    80: ip => {                                                           // P push + wake
+      const id = ip.toss.pop(), n = ip.toss.pop();
+      const target = findIP(this.I, id);
+      if (!target) { this._reflect(ip); return; }
+      target.toss.push(n);
+      target._wakeup = true;
+      console.log('setting _wakeup on', target.id);
+    },
+  });
+});
+/* IMAP 0x494D4150
+   Per-IP instruction remapping. Maps instructions in the 0-255 range.
+   Chained remaps are not supported — only one level of indirection.
+
+   C  ( -- )        Clear all remaps for this IP
+   M  ( new old -- ) Remap instruction `old` to behave like `new`
+                     Reflects if either operand is outside 0-255
+   O  ( n -- )      Unmap instruction n, restoring original behaviour
+                     Reflects if n is outside 0-255 */
+FP_REGISTRY.push(function(libs) {
+
+  // Patch run() once on this InstructionExecutor to honour ip._imap.
+  // Guard prevents double-wrapping if multiple IPs load IMAP.
+  if (!this._imapPatched) {
+    this._imapPatched = true;
+    const _orig = this.run.bind(this);
+    this.run = function(code, ip) {
+      if (ip._imap && ip._imap.has(code)) return _orig(ip._imap.get(code), ip);
+      return _orig(code, ip);
+    };
+  }
+
+  libs.set(0x494D4150, {
+    67: ip => {                                                          // C clear all remaps
+      ip._imap = new Map();
+    },
+    77: ip => {                                                          // M remap old -> new
+      const old_ = ip.toss.pop(), new_ = ip.toss.pop();
+      if (old_ < 0 || old_ > 255 || new_ < 0 || new_ > 255) { this._reflect(ip); return; }
+      ip._imap = ip._imap || new Map();
+      ip._imap.set(old_, new_);
+    },
+    79: ip => {                                                          // O unmap n
+      const n = ip.toss.pop();
+      if (n < 0 || n > 255) { this._reflect(ip); return; }
+      if (ip._imap) ip._imap.delete(n);
+    },
+  });
+});
+/* IMTH 0x494D5448
+   Integer math extensions.
+
+   A  average of n values (pops n, then n values; reflects if n<0)
+   B  absolute value
+   C  multiply by 100
+   D  decrement toward zero (n>0: n-1, n<0: n+1, 0: 0)
+   E  multiply by 10000
+   F  factorial (reflects if negative)
+   G  sign (-1, 0, or 1)
+   H  multiply by 1000
+   I  increment away from zero (n>0: n+1, n<0: n-1, 0: 0)
+   L  arithmetic shift left by c bits (negative c shifts right)
+   N  minimum of n values (reflects if n<=0)
+   R  arithmetic shift right by c bits (negative c shifts left)
+   S  sum of n values (reflects if n<0)
+   T  multiply by 10
+   U  print TOS as unsigned integer
+   X  maximum of n values (reflects if n<=0)
+   Z  negate */
+FP_REGISTRY.push(function(libs) {
+  libs.set(0x494D5448, {
+    65: ip => {                                                           // A average
+      const n = ip.toss.pop();
+      if (n < 0) { this._reflect(ip); return; }
+      let s = 0; for (let i = 0; i < n; i++) s += ip.toss.pop();
+      ip.toss.push(n ? Math.round(s / n) : 0);
+    },
+    66: ip => ip.toss.push(Math.abs(ip.toss.pop())),                     // B abs
+    67: ip => ip.toss.push(ip.toss.pop() * 100),                         // C *100
+    68: ip => { const n = ip.toss.pop(); ip.toss.push(n > 0 ? n-1 : n < 0 ? n+1 : 0); }, // D toward 0
+    69: ip => ip.toss.push(ip.toss.pop() * 10000),                       // E *10000
+    70: ip => {                                                           // F factorial
+      const n = ip.toss.pop();
+      if (n < 0) { this._reflect(ip); return; }
+      let f = 1; for (let i = 2; i <= n; i++) f *= i;
+      ip.toss.push(f | 0);
+    },
+    71: ip => { const n = ip.toss.pop(); ip.toss.push(n > 0 ? 1 : n < 0 ? -1 : 0); }, // G sign
+    72: ip => ip.toss.push(ip.toss.pop() * 1000),                        // H *1000
+    73: ip => { const n = ip.toss.pop(); ip.toss.push(n > 0 ? n+1 : n < 0 ? n-1 : 0); }, // I away from 0
+    76: ip => { const c = ip.toss.pop(), n = ip.toss.pop(); ip.toss.push(c >= 0 ? n << c : n >> (-c)); }, // L shift left
+    78: ip => {                                                           // N minimum of n
+      const n = ip.toss.pop();
+      if (n <= 0) { this._reflect(ip); return; }
+      let m = ip.toss.pop(); for (let i = 1; i < n; i++) { const v = ip.toss.pop(); if (v < m) m = v; }
+      ip.toss.push(m);
+    },
+    82: ip => { const c = ip.toss.pop(), n = ip.toss.pop(); ip.toss.push(c >= 0 ? n >> c : n << (-c)); }, // R shift right
+    83: ip => {                                                           // S sum of n
+      const n = ip.toss.pop();
+      if (n < 0) { this._reflect(ip); return; }
+      let s = 0; for (let i = 0; i < n; i++) s += ip.toss.pop();
+      ip.toss.push(s | 0);
+    },
+    84: ip => ip.toss.push(ip.toss.pop() * 10),                          // T *10
+    85: ip => { this.output += (ip.toss.pop() >>> 0) + ' '; },           // U unsigned print
+    88: ip => {                                                           // X maximum of n
+      const n = ip.toss.pop();
+      if (n <= 0) { this._reflect(ip); return; }
+      let m = ip.toss.pop(); for (let i = 1; i < n; i++) { const v = ip.toss.pop(); if (v > m) m = v; }
+      ip.toss.push(m);
+    },
+    90: ip => ip.toss.push(-ip.toss.pop()),                              // Z negate
+  });
+});
+
+/* MODU 0x4D4F4455
+   Three modulo variants — the base % operator is ambiguous for
+   negative numbers, so MODU provides all three common behaviours.
+
+   M  floored modulo:  result has same sign as divisor (Python %)
+   R  C99 modulo:      result has same sign as dividend (C %)
+   U  unsigned modulo: result is always non-negative */
+FP_REGISTRY.push(function(libs) {
+  libs.set(0x4D4F4455, {
+    77: ip => { const b = ip.toss.pop(), a = ip.toss.pop(); ip.toss.push(b ? ((a % b) + b) % b : 0); }, // M floored
+    82: ip => { const b = ip.toss.pop(), a = ip.toss.pop(); ip.toss.push(b ? (a % b) | 0 : 0); },       // R C99
+    85: ip => { const b = ip.toss.pop(), a = ip.toss.pop();                                              // U unsigned
+      if (!b) { ip.toss.push(0); return; }
+      const r = a % b; ip.toss.push(r < 0 ? (r + Math.abs(b)) | 0 : r | 0);
+    },
+  });
+});
+
+/* NULL 0x4E554C4C
+   The null fingerprint. Every instruction A-Z reflects.
+   Loaded by default as a safe fallback — loading an unrecognised
+   fingerprint ID will often leave NULL in its place. */
+FP_REGISTRY.push(function(libs) {
+  const nul = {};
+  for (let c = 65; c <= 90; c++) nul[c] = ip => this._reflect(ip);
+  libs.set(0x4E554C4C, nul);
+});
+
+/* PAWS 0x50415753
+   Millisecond-precision IP velocity pausing.
+
+   Q  ( n -- )  Freeze this IP's delta to (0,0,0) for n milliseconds.
+                The IP continues executing each tick but stays in place.
+                Any direction instruction (>, <, ^, v, x, etc.) during
+                the pause will override the frozen delta normally.
+                After n ms the original delta is restored — unless the
+                IP has already changed direction, in which case the
+                restore is a no-op if the delta has changed. */
+FP_REGISTRY.push(function(libs) {
+  libs.set(0x50415753, {
+    81: ip => {                                                          // Q freeze delta n ms
+      const n = ip.toss.pop();
+      if (n <= 0) return;
+      const sdx = ip.dx, sdy = ip.dy, sdz = ip.dz;
+      _advance(ip);
+      ip.dx = 0; ip.dy = 0; ip.dz = 0;
+      setTimeout(() => {
+        // Only restore if nothing else changed the delta in the meantime
+        if (ip.dx === 0 && ip.dy === 0 && ip.dz === 0) {
+          ip.dx = sdx; ip.dy = sdy; ip.dz = sdz;
+        }
+      }, n);
+    },
+  });
+});
+/* REFC 0x52454643
+   Reference cells — store and retrieve (x,y,z) vectors by integer ID.
+   Useful for passing coordinates between distant parts of a program
+   without manually shuffling three stack values.
+
+   The reference table is a simple array, shared across all IPs.
+   IDs are assigned in order starting from 0 and are never freed.
+
+   R  store  — pop a coordinate vector, push its assigned ID
+   D  load   — pop ID, push the stored coordinate vector back
+               (reflects if the ID is out of range or was never stored) */
+FP_REGISTRY.push(function(libs) {
+  const refs = []; // index -> {x, y, z}
+
+  libs.set(0x52454643, {
+    82: ip => {                                                           // R store vector
+      const v = this._popCoords(ip);
+      refs.push(v);
+      ip.toss.push(refs.length - 1);
+    },
+    68: ip => {                                                           // D load vector
+      const id = ip.toss.pop();
+      if (!refs[id]) { this._reflect(ip); return; }
+      const v = refs[id];
+      ip.toss.push(v.x);
+      ip.toss.push(v.y);
+      if (this.I.dims >= 3) ip.toss.push(v.z);
+    },
+  });
+});
+
+/* ROMA 0x524F4D41
+   Roman numeral constants. Each instruction pushes its value.
+   Instructions: C=100 D=500 I=1 L=50 M=1000 V=5 X=10 */
+FP_REGISTRY.push(function(libs) {
+  libs.set(0x524F4D41, {
+    67: ip => ip.toss.push(100),
+    68: ip => ip.toss.push(500),
+    73: ip => ip.toss.push(1),
+    76: ip => ip.toss.push(50),
+    77: ip => ip.toss.push(1000),
+    86: ip => ip.toss.push(5),
+    88: ip => ip.toss.push(10),
+  });
+});
+
+/* STCK 0x5354434B
+   Extended stack manipulation.
+
+   B  bury     — pop n and v, insert v at depth n from top
+                 (n<0: pads stack with |n| zeros, then pushes v)
+   C  count    — push current stack depth (same as FRTH D)
+   D  dup-n    — duplicate the top n items as a group
+   N  reverse-n — reverse the top n items
+   R  reverse  — reverse the entire stack
+   S  dup-second — duplicate the second item: (a b -- a a b)
+   T  swap-deep  — swap the second and third items: (a b c -- b a c)
+   U  drop-until — pop values until the sentinel n is found on top;
+                   pushes the count of values dropped (reflects if n not found) */
+FP_REGISTRY.push(function(libs) {
+  libs.set(0x5354434B, {
+    66: ip => {                                                           // B bury
+      const n = ip.toss.pop(), v = ip.toss.pop(), d = ip.toss.d;
+      if (n >= 0) {
+        if (n > d.length) { this._reflect(ip); return; }
+        d.splice(d.length - n, 0, v);
+      } else {
+        for (let i = 0; i < -n; i++) d.push(0);
+        d.push(v);
+      }
+    },
+    67: ip => ip.toss.push(ip.toss.d.length),                            // C count
+    68: ip => {                                                           // D dup top-n group
+      const n = ip.toss.pop(), d = ip.toss.d, orig = d.slice();
+      for (let i = 0; i < n; i++) d.push(orig[orig.length - n + i] ?? 0);
+    },
+    78: ip => {                                                           // N reverse top n
+      const n = ip.toss.pop(), d = ip.toss.d;
+      const seg = d.splice(d.length - n).reverse();
+      seg.forEach(v => d.push(v));
+    },
+    82: ip => ip.toss.d.reverse(),                                        // R reverse all
+    83: ip => {                                                           // S dup second (a b -- a a b)
+      const d = ip.toss.d;
+      if (d.length < 2) return;
+      d.splice(d.length - 1, 0, d[d.length - 2]);
+    },
+    84: ip => {                                                           // T swap 2nd+3rd
+      const d = ip.toss.d;
+      if (d.length < 3) return;
+      const tmp = d[d.length - 2]; d[d.length - 2] = d[d.length - 3]; d[d.length - 3] = tmp;
+    },
+    85: ip => {                                                           // U drop until sentinel
+      const d = ip.toss.d, n = ip.toss.pop();
+      let dropped = 0;
+      while (d.length && d[d.length - 1] !== n) { d.pop(); dropped++; }
+      if (!d.length) { this._reflect(ip); return; }
+      ip.toss.push(dropped);
+    },
+  });
+});
+
+/* STRN 0x5354524E
+   String functions. All strings on the stack use the Funge-98
+   null-terminated convention — see popStr/pushStr in fingerprints.js.
+
+   Stack diagrams use TOS = rightmost. Strings shown as "s".
+
+   A  append    — (s2 s1 -- s1+s2)  concat (note: top is appended last)
+   C  compare   — (s2 s1 -- n)  -1/0/1 lexicographic
+   D  display   — print string to output, no trailing newline
+   F  find      — (needle haystack -- suffix)  push slice from first match,
+                  or 0 if not found
+   G  get       — read null-terminated string from funge-space at (x,y,z)+SO
+   I  input     — read a line from input, push as string
+   L  left      — (n s -- s[0..n])  first n chars
+   M  mid       — (n start s -- s[start..start+n])  substring; reflects if start OOB
+   N  length    — (s -- s n)  push string back, then its length
+   P  put       — write string into funge-space at (x,y,z)+SO, null-terminated
+   R  right     — (n s -- s[-n..])  last n chars
+   S  stringify — (n -- s)  convert integer to decimal string
+   V  value     — (s -- n)  parse decimal string to integer (0 if invalid) */
+FP_REGISTRY.push(function(libs) {
+  libs.set(0x5354524E, {
+    65: ip => { const a = popStr(ip), b = popStr(ip); pushStr(ip, a + b); },         // A append
+    67: ip => { const a = popStr(ip), b = popStr(ip); ip.toss.push(a < b ? -1 : a > b ? 1 : 0); }, // C compare
+    68: ip => { this.output += popStr(ip); },                                         // D display
+    70: ip => {                                                                       // F find
+      const hay = popStr(ip), needle = popStr(ip);
+      const i = hay.indexOf(needle);
+      if (i < 0) { ip.toss.push(0); return; }
+      pushStr(ip, hay.slice(i));
+    },
+    71: ip => {                                                                       // G get from space
+      const v = this._popCoords(ip);
+      let s = '', x = v.x + ip.sx, y = v.y + ip.sy, z = v.z + ip.sz, ch, lim = 0;
+      while ((ch = this.space.get(x, y, z)) !== 0 && lim++ < 65536) { s += String.fromCharCode(ch); x++; }
+      pushStr(ip, s);
+    },
+    73: ip => pushStr(ip, this._readLine()),                                          // I input line
+    76: ip => { const n = ip.toss.pop(), s = popStr(ip); if(n < 0){ this._reflect(ip); return; } pushStr(ip, s.slice(0, n)); }, // L left n
+    77: ip => {                                                                       // M mid
+      const n = ip.toss.pop(), start = ip.toss.pop(), s = popStr(ip);
+      if (start < 0 || start > s.length) { this._reflect(ip); return; }
+      pushStr(ip, s.slice(start, start + Math.max(0, n)));
+    },
+    78: ip => { const s = popStr(ip); pushStr(ip, s); ip.toss.push(s.length); },     // N length
+    80: ip => {                                                                       // P put to space
+      const v = this._popCoords(ip), s = popStr(ip);
+      const ox = v.x + ip.sx, oy = v.y + ip.sy, oz = v.z + ip.sz;
+      for (let i = 0; i < s.length; i++) this.space.set(ox + i, oy, oz, s.charCodeAt(i));
+      this.space.set(ox + s.length, oy, oz, 0); // write terminating null
+    },
+    82: ip => { const n = ip.toss.pop(), s = popStr(ip); if(n < 0){ this._reflect(ip); return; } pushStr(ip, s.slice(s.length - n)); }, // R right n
+    83: ip => pushStr(ip, '' + ip.toss.pop()),                                        // S number to string
+    86: ip => { const s = popStr(ip); ip.toss.push(parseInt(s, 10) || 0); },         // V value from string
+  });
+});
+
+/* TIME 0x54494D45
+   Current time of day. All values are from the system clock.
+   Use G to switch to UTC, L to switch back to local time.
+   The GMT/local flag is per-fingerprint-instance (shared across all IPs).
+
+   D  day of month  (1-31)
+   F  day of year   (0-365, zero-indexed)
+   G  use GMT/UTC from now on
+   H  hours         (0-23)
+   L  use local time from now on
+   M  minutes       (0-59)
+   O  month         (1-12)
+   S  seconds       (0-59)
+   W  day of week   (ISO 8601: 1=Monday, 7=Sunday)
+   Y  year          (e.g. 2025) */
+FP_REGISTRY.push(function(libs) {
+  let useGMT = false;
+
+  // Returns an object of accessor functions pointing at either UTC or local time.
+  const _d = () => useGMT ? {
+    D: () => new Date().getUTCDate(),
+    F: () => { const n = new Date(); return Math.floor((n - new Date(n.getUTCFullYear(), 0, 0)) / 864e5) - 1; },
+    H: () => new Date().getUTCHours(),
+    M: () => new Date().getUTCMinutes(),
+    O: () => new Date().getUTCMonth() + 1,
+    S: () => new Date().getUTCSeconds(),
+    W: () => (new Date().getUTCDay() + 6) % 7 + 1,  // ISO 8601: Mon=1 Sun=7
+    Y: () => new Date().getUTCFullYear(),
+  } : {
+    D: () => new Date().getDate(),
+    F: () => { const n = new Date(); return Math.floor((n - new Date(n.getFullYear(), 0, 0)) / 864e5) - 1; },
+    H: () => new Date().getHours(),
+    M: () => new Date().getMinutes(),
+    O: () => new Date().getMonth() + 1,
+    S: () => new Date().getSeconds(),
+    W: () => (new Date().getDay() + 6) % 7 + 1,     // ISO 8601: Mon=1 Sun=7
+    Y: () => new Date().getFullYear(),
+  };
+
+  libs.set(0x54494D45, {
+    68: ip => ip.toss.push(_d().D()),   // D day of month
+    70: ip => ip.toss.push(_d().F()),   // F day of year (0-indexed)
+    71: () => { useGMT = true; },       // G use UTC
+    72: ip => ip.toss.push(_d().H()),   // H hours
+    76: () => { useGMT = false; },      // L use local
+    77: ip => ip.toss.push(_d().M()),   // M minutes
+    79: ip => ip.toss.push(_d().O()),   // O month
+    83: ip => ip.toss.push(_d().S()),   // S seconds
+    87: ip => ip.toss.push(_d().W()),   // W day of week (ISO 8601: 1=Mon, 7=Sun)
+    89: ip => ip.toss.push(_d().Y()),   // Y year
+  });
+});
+
+/* ═══════════════════════════════════════════════════════════
+   InstructionExecutor
+   Handles all instruction dispatch for the interpreter.
+
+   Design: two-tier dispatch.
+     1. Hot-path LUT (lut[charCode]) — covers the ~20 most common instructions
+        (digits, arithmetic, basic stack ops, I/O). Avoids switch overhead on
+        the inner loop's fast path.
+     2. run(code, ip) switch — handles everything else, including control flow,
+        fingerprints, string mode, and complex instructions.
+
+   The executor is created once per Interpreter instance and shared across
+   all IPs. IP state is passed in per call — the executor itself is stateless.
+   ═══════════════════════════════════════════════════════════ */
 class InstructionExecutor{
   constructor(interp){
     this.I=interp;
+
+    // Build fingerprint library (see fingerprints.js)
     this.libs=this._buildLibs();
-    // 256-slot LUT for hot-path instructions (no Map/switch overhead)
+
+    // ── Hot-path lookup table ─────────────────────────────────
+    // 256 slots indexed by char code. null = fall through to run() switch.
+    // Only instructions that are extremely common AND have no side-effects
+    // beyond stack/output belong here.
     const lut=this.lut=new Array(256).fill(null);
-    // digits 0-9
+
+    // 0–9: push digit value
     for(let c=48;c<=57;c++){const v=c-48;lut[c]=ip=>ip.toss.push(v);}
-    // hex a-f
+    // a–f: push hex value 10–15
     for(let c=97;c<=102;c++){const v=c-87;lut[c]=ip=>ip.toss.push(v);}
-    // stack ops
-    lut[36]=ip=>ip.toss.pop();
-    lut[58]=ip=>{const s=ip.toss,v=s.pop();s.push(v);s.push(v)};
-    lut[92]=ip=>{const s=ip.toss,b=s.pop(),a=s.pop();s.push(b);s.push(a)};
-    lut[110]=ip=>{ip.toss.d.length=0};
-    // arithmetic
+
+    // Stack ops: $ : \ n
+    lut[36]=ip=>ip.toss.pop();                                              // $ discard
+    lut[58]=ip=>{const s=ip.toss,v=s.pop();s.push(v);s.push(v)};           // : dup
+    lut[92]=ip=>{const s=ip.toss,b=s.pop(),a=s.pop();s.push(b);s.push(a)}; // \ swap
+    lut[110]=ip=>{ip.toss.d.length=0};                                      // n clear
+
+    // Arithmetic: + - * / % ` !
     lut[43]=ip=>{const s=ip.toss,b=s.pop(),a=s.pop();s.push(a+b)};
     lut[45]=ip=>{const s=ip.toss,b=s.pop(),a=s.pop();s.push(a-b)};
     lut[42]=ip=>{const s=ip.toss,b=s.pop(),a=s.pop();s.push(a*b)};
     lut[47]=ip=>{const s=ip.toss,b=s.pop(),a=s.pop();s.push(b===0?0:Math.trunc(a/b))};
     lut[37]=ip=>{const s=ip.toss,b=s.pop(),a=s.pop();s.push(b===0?0:a%b)};
-    lut[96]=ip=>{const s=ip.toss,b=s.pop(),a=s.pop();s.push(a>b?1:0)};
-    lut[33]=ip=>{const s=ip.toss;s.push(s.pop()===0?1:0)};
-    // I/O
-    lut[44]=ip=>this.I.emit(String.fromCharCode(ip.toss.pop()));
-    lut[46]=ip=>this.I.emit(ip.toss.pop().toString(10)+' ');
+    lut[96]=ip=>{const s=ip.toss,b=s.pop(),a=s.pop();s.push(a>b?1:0)};     // ` greater-than
+    lut[33]=ip=>{const s=ip.toss;s.push(s.pop()===0?1:0)};                 // ! logical NOT
+
+    // Output: , .
+    lut[44]=ip=>this.I.emit(String.fromCharCode(ip.toss.pop())); // , output as char
+    lut[46]=ip=>this.I.emit(ip.toss.pop().toString(10)+' ');     // . output as integer
   }
+  // Reverse the IP's delta — used when an instruction can't execute
+  // (unrecognised opcode, fingerprint not loaded, invalid operand, etc.)
   _reflect(ip){ip.dx=-ip.dx;ip.dy=-ip.dy;ip.dz=-ip.dz}
-  // Bare single-step with wrap but NO space-skipping — used by # (trampoline)
+
+  // Move IP exactly one cell in its current direction, wrapping at bounds.
+  // Does NOT skip spaces or ; blocks — lands on the literal next cell.
+  // Used by:
+  //   #  (trampoline)  — skips one cell, must land exactly one step away
+  //   j  (jump)        — counts literal cells, not logical instructions
+  //   '  (fetch)       — reads the literal next character
+  //   s  (store)       — writes to the literal next cell
   _stepRaw(ip){ip.x+=ip.dx;ip.y+=ip.dy;ip.z+=ip.dz;this.I._wrap(ip);}
-  // Step + skip spaces — used by j, ', s
-  _step1(ip){const S=this.I.space;ip.x+=ip.dx;ip.y+=ip.dy;ip.z+=ip.dz;this.I._wrap(ip);let g=0;while(S.get(ip.x,ip.y,ip.z)===32&&g++<1e5){ip.x+=ip.dx;ip.y+=ip.dy;ip.z+=ip.dz;this.I._wrap(ip);}}
-  // Find the "next instruction" that k would execute:
-  // Scan forward from ip, skipping spaces AND ; skip-overs.
-  // Does NOT modify ip permanently — uses temp coords but borrows ip for _wrap().
+  // Scan forward to find the instruction that k (0x6B) would execute.
+  //
+  // k repeats the *next real instruction* N times. "Real" means:
+  //   - not a space (spaces are skipped in normal movement)
+  //   - not inside a ; ... ; skip block
+  //
+  // This does NOT move ip permanently — it borrows ip temporarily for _wrap()
+  // (which needs an IP object) but restores ip's position before returning.
+  //
+  // Returns { x, y, z, code } of the found instruction.
   _findNextOp(ip){
     const S=this.I.space;
     let tx=ip.x,ty=ip.y,tz=ip.z;
@@ -920,9 +1490,9 @@ class InstructionExecutor{
     }
     return{x:tx,y:ty,z:tz,code:S.get(tx,ty,tz)};
   }
-  // Pop 3 coords regardless of dims (internal fingerprint use)
-  _popVec(ip){const z=ip.toss.pop(),y=ip.toss.pop(),x=ip.toss.pop();return{x,y,z}}
-  // Pop the right number of coords for current dims (g/p/x)
+  // Pop a vector using only as many coords as the current dimensionality requires.
+  // In 1D: pops x only (y=z=0). In 2D: pops y,x (z=0). In 3D: pops z,y,x.
+  // Used by g, p, x — instructions whose stack protocol is dims-dependent.
   _popCoords(ip){
     const d=this.I.dims;
     if(d>=3){const z=ip.toss.pop(),y=ip.toss.pop(),x=ip.toss.pop();return{x,y,z};}
@@ -938,271 +1508,10 @@ class InstructionExecutor{
     while((c=I.readChar())!==null&&c!==10)s+=String.fromCharCode(c);
     return s;
   }
+  // Delegates to buildLibs() in fingerprints.js.
+  // Called as buildLibs.call(this) so each fp file's `this` is the executor.
   _buildLibs(){
-    const libs=new Map();
-    const nul={};for(let c=65;c<=90;c++)nul[c]=ip=>this._reflect(ip);libs.set(0x4E554C4C,nul);
-    libs.set(0x524F4D41,{67:ip=>ip.toss.push(100),68:ip=>ip.toss.push(500),73:ip=>ip.toss.push(1),76:ip=>ip.toss.push(50),77:ip=>ip.toss.push(1000),86:ip=>ip.toss.push(5),88:ip=>ip.toss.push(10)});
-    libs.set(0x4D4F4455,{
-      77:ip=>{const b=ip.toss.pop(),a=ip.toss.pop();ip.toss.push(b?((a%b)+b)%b:0)},  // M floored
-      82:ip=>{const b=ip.toss.pop(),a=ip.toss.pop();ip.toss.push(b?(a%b)|0:0)},       // R C99 signed
-      85:ip=>{const b=ip.toss.pop(),a=ip.toss.pop();if(!b){ip.toss.push(0);return}const r=a%b;ip.toss.push(r<0?(r+Math.abs(b))|0:r|0)} // U always non-negative
-    });
-    libs.set(0x424F4F4C,{65:ip=>{const b=ip.toss.pop(),a=ip.toss.pop();ip.toss.push(a&b)},78:ip=>{ip.toss.push(~ip.toss.pop())},79:ip=>{const b=ip.toss.pop(),a=ip.toss.pop();ip.toss.push(a|b)},88:ip=>{const b=ip.toss.pop(),a=ip.toss.pop();ip.toss.push(a^b)}});
-    const hs=Date.now(),hm=new Map();
-    libs.set(0x48525449,{69:ip=>hm.delete(ip.id),71:ip=>ip.toss.push(1),77:ip=>hm.set(ip.id,performance.now()*1000|0),83:ip=>ip.toss.push(((Date.now()-hs)/1000)|0),84:ip=>{const m=hm.get(ip.id);if(m==null){this._reflect(ip);return}ip.toss.push((performance.now()*1000|0)-m)}});
-    // ── Helper closures shared across fingerprints ──────────
-    const popStr=ip=>{const d=ip.toss.d,i=d.lastIndexOf(0);let chars;if(i<0){chars=d.splice(0);}else{chars=d.splice(i+1);d.pop();}return chars.reverse().map(c=>String.fromCharCode(c)).join('');};
-    const pushStr=(ip,s)=>{ip.toss.push(0);for(let i=s.length-1;i>=0;i--)ip.toss.push(s.charCodeAt(i));};
-
-    // BASE 0x42415345 — I/O in other bases
-    libs.set(0x42415345,{
-      66:ip=>{const n=ip.toss.pop();this.output+=(n>>>0).toString(2)+' ';},          // B binary
-      72:ip=>{const n=ip.toss.pop();this.output+=(n>>>0).toString(16).toUpperCase()+' ';}, // H hex
-      73:ip=>{const b=ip.toss.pop();const s=this._readLine().trim();const v=parseInt(s,b);ip.toss.push(isNaN(v)?0:v);}, // I read
-      78:ip=>{const b=ip.toss.pop(),n=ip.toss.pop();if(b<2||b>36){this._reflect(ip);return}this.output+=(n<0?'-':'')+Math.abs(n).toString(b).toUpperCase()+' ';},
-      79:ip=>{const n=ip.toss.pop();this.output+=(n>>>0).toString(8)+' ';},          // O octal
-    });
-
-    // FRTH 0x46525448 — Forth stack ops
-    libs.set(0x46525448,{
-      68:ip=>{ip.toss.push(ip.toss.d.length);},                                       // D depth
-      76:ip=>{const n=ip.toss.pop(),d=ip.toss.d;                                      // L roll
-        if(n===0)return;
-        if(n>0){const item=d.splice(d.length-1-n,1)[0]??0;d.push(item);}
-        else{const item=d.pop()??0;d.splice(Math.max(0,d.length+n),0,item);}},
-      79:ip=>{const b=ip.toss.pop(),a=ip.toss.pop();ip.toss.push(a);ip.toss.push(b);ip.toss.push(a);}, // O over
-      80:ip=>{const n=ip.toss.pop();if(n<0){this._reflect(ip);return}                 // P pick
-        ip.toss.push(ip.toss.d[ip.toss.d.length-1-n]??0);},
-      82:ip=>{const c=ip.toss.pop(),b=ip.toss.pop(),a=ip.toss.pop();                 // R rot
-        ip.toss.push(b);ip.toss.push(c);ip.toss.push(a);},
-    });
-
-    // IMTH 0x494d5448 — Integer math
-    libs.set(0x494d5448,{
-      65:ip=>{const n=ip.toss.pop();if(n<0){this._reflect(ip);return}                 // A average
-        let s=0;for(let i=0;i<n;i++)s+=ip.toss.pop();ip.toss.push(n?Math.round(s/n):0);},
-      66:ip=>{ip.toss.push(Math.abs(ip.toss.pop()));},                                 // B abs
-      67:ip=>{ip.toss.push(ip.toss.pop()*100);},                                       // C *100
-      68:ip=>{const n=ip.toss.pop();ip.toss.push(n>0?n-1:n<0?n+1:0);},               // D decrease toward 0
-      69:ip=>{ip.toss.push(ip.toss.pop()*10000);},                                     // E *10000
-      70:ip=>{let n=ip.toss.pop(),f=1;if(n<0){this._reflect(ip);return}               // F factorial
-        for(let i=2;i<=n;i++)f*=i;ip.toss.push(f|0);},
-      71:ip=>{const n=ip.toss.pop();ip.toss.push(n>0?1:n<0?-1:0);},                  // G sign
-      72:ip=>{ip.toss.push(ip.toss.pop()*1000);},                                      // H *1000
-      73:ip=>{const n=ip.toss.pop();ip.toss.push(n>0?n+1:n<0?n-1:0);},               // I increase away from 0
-      76:ip=>{const c=ip.toss.pop(),n=ip.toss.pop();ip.toss.push(c>=0?n<<c:n>>(-c));}, // L shift left
-      78:ip=>{const n=ip.toss.pop();if(n<=0){this._reflect(ip);return}                // N min
-        let m=ip.toss.pop();for(let i=1;i<n;i++){const v=ip.toss.pop();if(v<m)m=v;}ip.toss.push(m);},
-      82:ip=>{const c=ip.toss.pop(),n=ip.toss.pop();ip.toss.push(c>=0?n>>c:n<<(-c));}, // R shift right
-      83:ip=>{const n=ip.toss.pop();if(n<0){this._reflect(ip);return}                 // S sum
-        let s=0;for(let i=0;i<n;i++)s+=ip.toss.pop();ip.toss.push(s|0);},
-      84:ip=>{ip.toss.push(ip.toss.pop()*10);},                                        // T *10
-      85:ip=>{const n=ip.toss.pop()>>>0;this.output+=n+' ';},                          // U unsigned print
-      88:ip=>{const n=ip.toss.pop();if(n<=0){this._reflect(ip);return}                // X max
-        let m=ip.toss.pop();for(let i=1;i<n;i++){const v=ip.toss.pop();if(v>m)m=v;}ip.toss.push(m);},
-      90:ip=>{ip.toss.push(-ip.toss.pop());},                                           // Z negate
-    });
-
-    // STCK 0x5354434b — Stack manipulation
-    libs.set(0x5354434b,{
-      66:ip=>{const n=ip.toss.pop(),v=ip.toss.pop(),d=ip.toss.d;                      // B bury
-        if(n>=0){if(n>d.length){this._reflect(ip);return}d.splice(d.length-n,0,v);}
-        else{for(let i=0;i<-n;i++)d.push(0);d.push(v);}},
-      67:ip=>{ip.toss.push(ip.toss.d.length);},                                        // C count
-      68:ip=>{const n=ip.toss.pop(),d=ip.toss.d,orig=d.slice();                       // D dup top n
-        for(let i=0;i<n;i++)d.push(orig[orig.length-n+i]??0);},
-      78:ip=>{const n=ip.toss.pop(),d=ip.toss.d;                                      // N reverse n
-        const seg=d.splice(d.length-n).reverse();seg.forEach(v=>d.push(v));},
-      82:ip=>{ip.toss.d.reverse();},                                                    // R reverse all
-      83:ip=>{const d=ip.toss.d;if(d.length<2)return;                                 // S dup second
-        const b=d[d.length-1],a=d[d.length-2];d.splice(d.length-1,0,a);},
-      84:ip=>{const d=ip.toss.d;if(d.length<3)return;                                 // T swap 2nd+3rd
-        const tmp=d[d.length-2];d[d.length-2]=d[d.length-3];d[d.length-3]=tmp;},
-      85:ip=>{const d=ip.toss.d,n=ip.toss.pop();let dropped=0;                        // U drop until n
-        while(d.length&&d[d.length-1]!==n){d.pop();dropped++;}
-        if(!d.length){this._reflect(ip);return}ip.toss.push(dropped);},
-    });
-
-    // STRN 0x5354524E — String functions
-    libs.set(0x5354524E,{
-      65:ip=>{const a=popStr(ip),b=popStr(ip);pushStr(ip,a+b);},                      // A append
-      67:ip=>{const a=popStr(ip),b=popStr(ip);ip.toss.push(a<b?-1:a>b?1:0);},        // C compare
-      68:ip=>{this.output+=popStr(ip);},                                                // D display
-      70:ip=>{const hay=popStr(ip),needle=popStr(ip);                                  // F find (top=haystack, second=needle)
-        const i=hay.indexOf(needle);
-        if(i<0){ip.toss.push(0);return;}pushStr(ip,hay.slice(i));},
-      71:ip=>{const v=this._popCoords(ip);let s='',x=v.x+ip.sx,y=v.y+ip.sy,z=v.z+ip.sz,ch,lim=0;
-        while((ch=this.space.get(x,y,z))!==0&&lim++<65536){s+=String.fromCharCode(ch);x++;}pushStr(ip,s);},
-      73:ip=>{pushStr(ip,this._readLine());},                                           // I input
-      76:ip=>{const n=ip.toss.pop(),s=popStr(ip);pushStr(ip,s.slice(0,Math.max(0,n)));}, // L left n
-      77:ip=>{const n=ip.toss.pop(),start=ip.toss.pop(),s=popStr(ip);                 // M mid
-        if(start<0||start>s.length){this._reflect(ip);return}
-        pushStr(ip,s.slice(start,start+Math.max(0,n)));},
-      78:ip=>{const s=popStr(ip);pushStr(ip,s);ip.toss.push(s.length);},              // N length
-      80:ip=>{const v=this._popCoords(ip),s=popStr(ip);                               // P: consume string, write to space
-        const ox=v.x+ip.sx,oy=v.y+ip.sy,oz=v.z+ip.sz;
-        for(let i=0;i<s.length;i++)this.space.set(ox+i,oy,oz,s.charCodeAt(i));
-        this.space.set(ox+s.length,oy,oz,0);},
-      82:ip=>{const n=ip.toss.pop(),s=popStr(ip);pushStr(ip,s.slice(Math.max(0,s.length-n)));}, // R right n
-      83:ip=>{pushStr(ip,''+ip.toss.pop());},                                           // S number to string
-      86:ip=>{const s=popStr(ip);ip.toss.push(parseInt(s,10)||0);},                   // V value from string
-    });
-
-    // TIME 0x54494D45 — Time functions
-    {
-      let _timeGMT=false;
-      const _d=()=>_timeGMT?{
-        D:()=>new Date().getUTCDate(),F:()=>{const n=new Date();return Math.floor((n-new Date(n.getUTCFullYear(),0,0))/864e5)-1;},
-        H:()=>new Date().getUTCHours(),M:()=>new Date().getUTCMinutes(),
-        O:()=>new Date().getUTCMonth()+1,S:()=>new Date().getUTCSeconds(),
-        W:()=>new Date().getUTCDay()||7,Y:()=>new Date().getUTCFullYear(),
-      }:{
-        D:()=>new Date().getDate(),F:()=>{const n=new Date();return Math.floor((n-new Date(n.getFullYear(),0,0))/864e5)-1;},
-        H:()=>new Date().getHours(),M:()=>new Date().getMinutes(),
-        O:()=>new Date().getMonth()+1,S:()=>new Date().getSeconds(),
-        W:()=>new Date().getDay()||7,Y:()=>new Date().getFullYear(),
-      };
-      libs.set(0x54494D45,{
-        68:ip=>{ip.toss.push(_d().D());},   // D day of month
-        70:ip=>{ip.toss.push(_d().F());},   // F day of year
-        71:ip=>{_timeGMT=true;},            // G set GMT
-        72:ip=>{ip.toss.push(_d().H());},   // H hours
-        76:ip=>{_timeGMT=false;},           // L set local
-        77:ip=>{ip.toss.push(_d().M());},   // M minutes
-        79:ip=>{ip.toss.push(_d().O());},   // O month
-        83:ip=>{ip.toss.push(_d().S());},   // S seconds
-        87:ip=>{ip.toss.push(_d().W());},   // W day of week (1=Sun)
-        89:ip=>{ip.toss.push(_d().Y());},   // Y year
-      });
-    }
-
-    // DATE 0x44415445 — Date arithmetic
-    {
-      // Proleptic Gregorian, historical year numbering (no year 0: -1=1BC)
-      // Convert to astronomical before JD math, back after
-      const toJD=(y,m,d)=>{const ay=y<0?y+1:y;const a=Math.floor((14-m)/12),yr=ay+4800-a,mo=m+12*a-3;return d+Math.floor((153*mo+2)/5)+365*yr+Math.floor(yr/4)-Math.floor(yr/100)+Math.floor(yr/400)-32045;};
-      const fromJD=jd=>{const a=jd+32044,b=Math.floor((4*a+3)/146097),c=a-Math.floor(146097*b/4);const dd=Math.floor((4*c+3)/1461),e=c-Math.floor(1461*dd/4),m=Math.floor((5*e+2)/153);let y=100*b+dd-4800+Math.floor(m/10);if(y<=0)y--;return{y,m:m+3-12*Math.floor(m/10),d:e-Math.floor((153*m+2)/5)+1};};
-      // Leap year check using astronomical year
-      const isLeap=y=>{const ay=y<0?y+1:y;return ay%4===0&&(ay%100!==0||ay%400===0);};
-      const daysInMonth=(y,m)=>{if(m<1||m>12)return 0;return[0,31,isLeap(y)?29:28,31,30,31,30,31,31,30,31,30,31][m];};
-      const validDate=(y,m,d)=>y!==0&&m>=1&&m<=12&&d>=1&&d<=daysInMonth(y,m);
-      libs.set(0x44415445,{
-        65:ip=>{const days=ip.toss.pop(),d=ip.toss.pop(),m=ip.toss.pop(),y=ip.toss.pop();
-          const r=fromJD(toJD(y,m,d)+days);ip.toss.push(r.y);ip.toss.push(r.m);ip.toss.push(r.d);},
-        67:ip=>{const r=fromJD(ip.toss.pop());ip.toss.push(r.y);ip.toss.push(r.m);ip.toss.push(r.d);},
-        68:ip=>{const d1=ip.toss.pop(),m1=ip.toss.pop(),y1=ip.toss.pop(),d2=ip.toss.pop(),m2=ip.toss.pop(),y2=ip.toss.pop();ip.toss.push(toJD(y2,m2,d2)-toJD(y1,m1,d1));},
-        74:ip=>{const d=ip.toss.pop(),m=ip.toss.pop(),y=ip.toss.pop();if(!validDate(y,m,d)){this._reflect(ip);return}ip.toss.push(toJD(y,m,d));},
-        84:ip=>{const doy=ip.toss.pop(),y=ip.toss.pop();if(y===0){this._reflect(ip);return}const jan1=toJD(y,1,1),maxDoy=toJD(y,12,31)-jan1+1;if(doy<1||doy>maxDoy){this._reflect(ip);return}const r=fromJD(jan1+doy);ip.toss.push(r.y);ip.toss.push(r.m);ip.toss.push(r.d);},
-        87:ip=>{const d=ip.toss.pop(),m=ip.toss.pop(),y=ip.toss.pop();ip.toss.push(toJD(y,m,d)%7);},
-        89:ip=>{const d=ip.toss.pop(),m=ip.toss.pop(),y=ip.toss.pop();if(!validDate(y,m,d)){this._reflect(ip);return}ip.toss.push(toJD(y,m,d)-toJD(y,1,1));},
-      });
-    }
-
-
-
-    // PAWS 0x50415753 — millisecond IP pause
-    libs.set(0x50415753,{
-      81:ip=>{                                                          // Q: zero delta for N ms, then restore
-        const n=ip.toss.pop();
-        const dx=ip.dx,dy=ip.dy,dz=ip.dz;
-        ip.dx=0;ip.dy=0;ip.dz=0;    // zero actual delta
-        setTimeout(()=>{                                                 // restore only active dims
-          ip.dx=dx;
-          if(this.I.dims>=2)ip.dy=dy;
-          if(this.I.dims>=3)ip.dz=dz;
-        },Math.max(0,n));
-        ip.x+=dx;ip.y+=dy;ip.z+=dz; // manually advance using saved delta
-        ip._skipAdvance=true;        // suppress post-execute advance
-      },
-    });
-    // TURT 0x54555254 — Turtle graphics
-    {
-      let tx=0,ty=0,th=0; // position, heading (degrees, 0=east, CCW)
-      let tpen=true,tcolor='#ffffff',twidth=1;
-      const CX=250,CY=200; // canvas center
-      const d2r=d=>d*Math.PI/180;
-      const tc=()=>{const c=document.getElementById('turtCanvas');return c?c.getContext('2d'):null;};
-      const statusUpdate=()=>{
-        const ep=document.getElementById('turtPos');if(ep)ep.textContent=`${tx|0}, ${ty|0}`;
-        const eh=document.getElementById('turtHeading');if(eh)eh.textContent=`${((th%360)+360)%360|0}`;
-        const en=document.getElementById('turtPen');if(en){en.textContent=tpen?'down':'up';en.style.color=tpen?'var(--in-color)':'var(--text-muted)';}
-      };
-      const move=(dist,draw)=>{
-        const ctx=tc();
-        const nx=tx+dist*Math.cos(d2r(th));
-        const ny=ty-dist*Math.sin(d2r(th)); // canvas Y flipped
-        if(draw&&tpen&&ctx){
-          ctx.strokeStyle=tcolor;ctx.lineWidth=twidth;ctx.lineCap='round';
-          ctx.beginPath();ctx.moveTo(CX+tx,CY+ty);ctx.lineTo(CX+nx,CY+ny);ctx.stroke();
-        }
-        tx=nx;ty=ny;statusUpdate();
-      };
-      libs.set(0x54555254,{
-        70:ip=>{move(ip.toss.pop(),true);},                           // F: forward
-        66:ip=>{move(-ip.toss.pop(),true);},                          // B: back
-        76:ip=>{th+=ip.toss.pop();statusUpdate();},                   // L: turn left
-        82:ip=>{th-=ip.toss.pop();statusUpdate();},                   // R: turn right
-        72:ip=>{th=ip.toss.pop();statusUpdate();},                    // H: set heading
-        80:ip=>{tpen=ip.toss.pop()!==0;statusUpdate();},             // P: pen up/down
-        67:ip=>{const v=ip.toss.pop();tcolor='#'+v.toString(16).padStart(6,'0');}, // C: color (0xRRGGBB)
-        87:ip=>{twidth=Math.max(1,ip.toss.pop());},                   // W: pen width
-        78:ip=>{ty=ip.toss.pop();tx=ip.toss.pop();statusUpdate();},  // N: teleport (pop y,x)
-        68:ip=>{                                                        // D: show/hide display
-          const vis=ip.toss.pop()!==0;
-          const el=document.getElementById('turtPanel');
-          if(el){if(vis)el.classList.add('open');else el.classList.remove('open');}
-        },
-        69:ip=>{ip.toss.push(tpen?1:0);},                            // E: query pen
-        65:ip=>{ip.toss.push(((th%360)+360)%360|0);},               // A: query angle
-        81:ip=>{ip.toss.push(ty|0);ip.toss.push(tx|0);},            // Q: query pos (push y,x)
-        85:ip=>{ip.toss.push(0);ip.toss.push(0);ip.toss.push(0);ip.toss.push(0);}, // U: bounds (stub)
-        73:ip=>{},                                                     // I: print (no-op)
-        84:ip=>{this._reflect(ip);},                                  // T: multi-turtle (unsupported)
-        88:ip=>{                                                        // X: clear canvas (extension)
-          const ctx=tc();if(ctx)ctx.clearRect(0,0,ctx.canvas.width,ctx.canvas.height);
-          tx=0;ty=0;th=0;tpen=true;tcolor='#ffffff';twidth=1;statusUpdate();
-        },
-      });
-    }
-
-    // MUSE 0x4D555345 — Web Audio sound
-    {
-      let _ac=null,_gain=null,_osc=null,_vol=0.3,_wave='sine';
-      const ac=()=>{
-        if(!_ac){
-          _ac=new(window.AudioContext||window.webkitAudioContext)();
-          _gain=_ac.createGain();_gain.gain.value=_vol;_gain.connect(_ac.destination);
-        }
-        return _ac;
-      };
-      const stop=()=>{if(_osc){try{_osc.stop();}catch(e){}}_osc=null;};
-      window._museStop=stop;
-      const play=(freq,dur)=>{
-        const a=ac();stop();
-        const o=a.createOscillator();o.type=_wave;
-        o.frequency.value=Math.max(1,freq);o.connect(_gain);o.start();_osc=o;
-        if(dur>0)setTimeout(()=>{if(_osc===o)stop();},dur);
-      };
-      libs.set(0x4D555345,{
-        78:ip=>{const dur=ip.toss.pop()*10,freq=ip.toss.pop();play(freq,dur);}, // N: note (pop dur-cs, freq)
-        84:ip=>{play(ip.toss.pop(),0);},                                          // T: tone on (pop freq)
-        83:ip=>{stop();},                                                          // S: stop
-        86:ip=>{_vol=ip.toss.pop()/100;if(_gain)_gain.gain.value=_vol;},         // V: volume 0-100
-        87:ip=>{const t=['sine','square','sawtooth','triangle'];_wave=t[ip.toss.pop()%4]||'sine';}, // W: waveform 0-3
-        66:ip=>{play(440,200);},                                                   // B: beep (440hz, 200ms)
-        67:ip=>{const f=ip.toss.pop();play(f,ip.toss.pop()*10);},                // C: chord placeholder (same as N reversed)
-        80:ip=>{                                                                    // P: play note by MIDI number
-          const dur=ip.toss.pop()*10,midi=ip.toss.pop();
-          play(440*Math.pow(2,(midi-69)/12),dur);
-        },
-      });
-    }
-    {const refc=[];libs.set(0x52454643,{
-      82:ip=>{const v=this._popCoords(ip);refc.push(v);ip.toss.push(refc.length-1);},
-      68:ip=>{const id=ip.toss.pop();if(!refc[id]){this._reflect(ip);return}const v=refc[id];ip.toss.push(v.x);ip.toss.push(v.y);if(this.I.dims>=3)ip.toss.push(v.z);}
-    });}
-    return libs;
-
+    return buildLibs.call(this);
   }
   run(code,ip){
     const I=this.I,S=I.space,t=ip.toss;
@@ -1235,13 +1544,21 @@ class InstructionExecutor{
           :[{x:1,y:0,z:0},{x:-1,y:0,z:0}];
         const d=pool[Math.floor(Math.random()*pool.length)];ip.dx=d.x;ip.dy=d.y;ip.dz=d.z;
       }break;
-      case 95:{const v=t.pop();ip.dx=v?-1:1;ip.dy=0;ip.dz=0}break;case 124:{const v=t.pop();ip.dx=0;ip.dy=v?-1:1;ip.dz=0}break;case 109:{const v=t.pop();ip.dx=0;ip.dy=0;ip.dz=v?1:-1}break;
+      // _ horizontal if: go west if non-zero, east if zero (x-axis)
+      // | vertical if:   go north if non-zero, south if zero (y-axis)
+      // m z-axis if:     go high (+z) if non-zero, low (-z) if zero (Trefunge only)
+      case 95:{const v=t.pop();ip.dx=v?-1:1;ip.dy=0;ip.dz=0}break;
+      case 124:{const v=t.pop();ip.dx=0;ip.dy=v?-1:1;ip.dz=0}break;
+      case 109:{const v=t.pop();ip.dx=0;ip.dy=0;ip.dz=v?1:-1}break;
       case 119:{const b=t.pop(),a=t.pop();if(a>b){const nx=-ip.dy,ny=ip.dx;ip.dx=nx;ip.dy=ny}else if(a<b){const nx=ip.dy,ny=-ip.dx;ip.dx=nx;ip.dy=ny}}break;
       case 91:{const nx=ip.dy,ny=-ip.dx;ip.dx=nx;ip.dy=ny}break;case 93:{const nx=-ip.dy,ny=ip.dx;ip.dx=nx;ip.dy=ny}break;
       // x: set delta — dims-aware pop
       case 120:{const v=this._popCoords(ip);ip.dx=v.x;ip.dy=v.y;ip.dz=v.z}break;
       // #: trampoline — skip exactly one cell, NO space-skipping
       case 35:this._stepRaw(ip);break;
+      // ; should never be landed on during normal execution — _advance() always
+      // skips ; ... ; blocks entirely. If an IP lands here anyway (e.g. via 'x'
+      // setting an exotic delta that bypasses _advance's skip), reflect as fallback.
       case 59:this._reflect(ip);break;
       // j: jump n cells in delta direction — counts LITERAL cells (no space skipping)
       // IP lands on the target cell; _advance in step() then carries it forward normally.
@@ -1269,7 +1586,9 @@ class InstructionExecutor{
         if(n<0){this._reflect(ip);break;}
         const{x:opX,y:opY,z:opZ,code:opCode}=this._findNextOp(ip);
         if(n===0){
-          // Skip operand: land on it so _advance moves past it
+          // k=0 is a no-op — execute the operand zero times.
+          // Move IP onto the operand cell without executing it; _advance()
+          // in step() will then carry the IP forward past it normally.
           ip.x=opX;ip.y=opY;ip.z=opZ;
           break;
         }
@@ -1393,29 +1712,101 @@ class InstructionExecutor{
     }
   }
 }
+/* ═══════════════════════════════════════════════════════════
+   Interpreter
+   Top-level execution state. Owns funge-space, all IPs, I/O buffers,
+   and the InstructionExecutor. The UI calls step() repeatedly.
+
+   Key fields:
+     space      — FungeSpace holding all cell values
+     ips        — live IPs being executed this tick
+     deadIps    — IPs that have died (for trace/display)
+     tick       — monotonically increasing step counter
+     dims       — 1, 2, or 3 (controls which stack coords g/p/y pop)
+     allowNeg   — whether negative coordinates are permitted
+     inputBuf   — string of pending input characters
+     inputPos   — read cursor into inputBuf
+     heatmap    — visit counts per cell per IP (for hotpath overlay)
+     pgFlash    — short-lived p/g flash events (for put/get overlay)
+
+   Callbacks (set by UI):
+     onHalt(rc) — called when execution ends
+     onOut(s)   — called when output is emitted
+     onBreak(ip,bp) — called when a breakpoint pauses execution
+   ═══════════════════════════════════════════════════════════ */
 class Interpreter{
-  constructor(){this.space=new FungeSpace();this.ips=[];this.deadIps=[];this.tick=0;this.halted=false;this.paused=false;this.output='';this.inputBuf='';this.inputPos=0;this.dims=3;this.allowNeg=false;this.traceGlobal=false;this.breakpoints=[];this.exec=new InstructionExecutor(this);this.onHalt=null;this.onOut=null;this.onBreak=null;
-    this.heatmap=new Map();   // cellKey → Map(ipId → visitCount)
-    this.pgFlash=[];          // [{x,y,z,type:'p'|'g',ttl}]
+  constructor(){
+    this.space=new FungeSpace();
+    this.ips=[];this.deadIps=[];
+    this.tick=0;this.halted=false;this.paused=false;
+    this.output='';this.inputBuf='';this.inputPos=0;
+    this.dims=3;this.allowNeg=false;
+    this.traceGlobal=false;this.breakpoints=[];
+    this.exec=new InstructionExecutor(this);
+    this.onHalt=null;this.onOut=null;this.onBreak=null;
+    this.heatmap=new Map(); // cellKey → Map(ipId → visitCount)
+    this.pgFlash=[];        // [{x,y,z,type:'p'|'g',ttl}]
   }
+
+  // Reset to initial state: one IP at origin facing east, tick=0, output cleared.
+  // Does NOT clear funge-space — load code before calling init().
   init(){_uid=0;this.ips=[new IP()];this.deadIps=[];this.tick=0;this.halted=false;this.output='';}
+  // Wrap ip position to stay inside funge-space bounds after a move.
+  //
+  // Funge-98 wrapping rule: if an IP steps outside the bounding box,
+  // it re-enters from the opposite side along the same ray.
+  //
+  // Cardinal movement (only one axis non-zero): simple modulo per axis. O(1).
+  //
+  // Non-cardinal movement (diagonal/arbitrary delta): we can't modulo cleanly
+  // across multiple axes at once, so we walk BACKWARDS along the delta until
+  // we're about to leave bounds — that's the re-entry point. O(space size).
+  // This is spec-correct but only used for exotic deltas set by 'x'.
   _wrap(ip){
     const b=this.space.getBounds();
     const an=this.allowNeg;
-    const x0=an?b.x0:Math.max(0,b.x0),x1=b.x1,y0=an?b.y0:Math.max(0,b.y0),y1=b.y1,z0=an?b.z0:Math.max(0,b.z0),z1=b.z1;
+    const x0=an?b.x0:Math.max(0,b.x0), x1=b.x1;
+    const y0=an?b.y0:Math.max(0,b.y0), y1=b.y1;
+    const z0=an?b.z0:Math.max(0,b.z0), z1=b.z1;
+
+    // Already inside — nothing to do
     if(ip.x>=x0&&ip.x<=x1&&ip.y>=y0&&ip.y<=y1&&ip.z>=z0&&ip.z<=z1)return;
-    // Cardinal delta: per-axis modulo is correct and O(1)
+
+    // Cardinal: fast modulo wrap on the single moving axis
     if(ip.dy===0&&ip.dz===0){const w=x1-x0+1;ip.x=x0+((ip.x-x0)%w+w)%w;return;}
     if(ip.dx===0&&ip.dz===0){const w=y1-y0+1;ip.y=y0+((ip.y-y0)%w+w)%w;return;}
     if(ip.dx===0&&ip.dy===0){const w=z1-z0+1;ip.z=z0+((ip.z-z0)%w+w)%w;return;}
-    // Non-cardinal: walk backwards to find the ray's re-entry point
+
+    // Non-cardinal: back up until the step before us would be out of bounds
     ip.x-=ip.dx;ip.y-=ip.dy;ip.z-=ip.dz;
-    let g=0;while(g++<1e6){const nx=ip.x-ip.dx,ny=ip.y-ip.dy,nz=ip.z-ip.dz;if(nx<x0||nx>x1||ny<y0||ny>y1||nz<z0||nz>z1)break;ip.x=nx;ip.y=ny;ip.z=nz;}
+    let g=0;
+    while(g++<1e6){
+      const nx=ip.x-ip.dx, ny=ip.y-ip.dy, nz=ip.z-ip.dz;
+      if(nx<x0||nx>x1||ny<y0||ny>y1||nz<z0||nz>z1)break;
+      ip.x=nx;ip.y=ny;ip.z=nz;
+    }
   }
+  // Move ip to its next instruction after execution.
+  //
+  // In normal (non-string) mode this means:
+  //   1. Take one step in the current delta direction, wrapping if needed.
+  //   2. Skip over spaces (char 32) — they are not instructions.
+  //   3. Skip over ; ... ; blocks — the semicolon pair acts as a comment.
+  //      The IP jumps to the cell AFTER the closing ;.
+  //
+  // In string mode we advance only one cell at a time so the caller can
+  // read each character individually (spaces are significant in strings).
+  //
+  // Note: _advance is NOT called when ip._skipAdvance is set (used by PAWS
+  // to let a timed delay expire before the IP resumes normal movement).
   _advance(ip){
     const b=this.space.getBounds();
     const an=this.allowNeg;
-    const x0=an?b.x0:Math.max(0,b.x0),x1=b.x1,y0=an?b.y0:Math.max(0,b.y0),y1=b.y1,z0=an?b.z0:Math.max(0,b.z0),z1=b.z1;
+    const x0=an?b.x0:Math.max(0,b.x0), x1=b.x1;
+    const y0=an?b.y0:Math.max(0,b.y0), y1=b.y1;
+    const z0=an?b.z0:Math.max(0,b.z0), z1=b.z1;
+
+    // Inline wrap helper (same logic as _wrap, inlined to avoid repeated bounds lookup)
     const w=(ip)=>{
       if(ip.x>=x0&&ip.x<=x1&&ip.y>=y0&&ip.y<=y1&&ip.z>=z0&&ip.z<=z1)return;
       if(ip.dy===0&&ip.dz===0){const s=x1-x0+1;ip.x=x0+((ip.x-x0)%s+s)%s;return;}
@@ -1424,14 +1815,27 @@ class Interpreter{
       ip.x-=ip.dx;ip.y-=ip.dy;ip.z-=ip.dz;
       let g=0;while(g++<1e6){const nx=ip.x-ip.dx,ny=ip.y-ip.dy,nz=ip.z-ip.dz;if(nx<x0||nx>x1||ny<y0||ny>y1||nz<z0||nz>z1)break;ip.x=nx;ip.y=ny;ip.z=nz;}
     };
+
+    // Step forward one cell
     ip.x+=ip.dx;ip.y+=ip.dy;ip.z+=ip.dz;w(ip);
+
+    // In string mode stop here — the next char is always the next instruction
     if(ip.stringMode)return;
+
+    // Skip spaces and ; blocks
     const S=this.space;let g=0;
     while(g++<1e5){
       const c=S.get(ip.x,ip.y,ip.z);
-      if(c===32){ip.x+=ip.dx;ip.y+=ip.dy;ip.z+=ip.dz;w(ip);}
-      else if(c===59){let g2=0;do{ip.x+=ip.dx;ip.y+=ip.dy;ip.z+=ip.dz;w(ip);if(g2++>1e5)break;}while(S.get(ip.x,ip.y,ip.z)!==59);ip.x+=ip.dx;ip.y+=ip.dy;ip.z+=ip.dz;w(ip);}
-      else break;
+      if(c===32){
+        // Space: keep moving
+        ip.x+=ip.dx;ip.y+=ip.dy;ip.z+=ip.dz;w(ip);
+      } else if(c===59){
+        // Opening ;: advance until we hit the closing ;, then one more step past it
+        let g2=0;
+        do{ip.x+=ip.dx;ip.y+=ip.dy;ip.z+=ip.dz;w(ip);if(g2++>1e5)break;}
+        while(S.get(ip.x,ip.y,ip.z)!==59);
+        ip.x+=ip.dx;ip.y+=ip.dy;ip.z+=ip.dz;w(ip);
+      } else break; // Found a real instruction
     }
   }
   // Instructions that cause direction change: classify cause
@@ -1450,16 +1854,39 @@ class Interpreter{
     // Skip spaces and ;
     return c!==32&&c!==59;
   }
+  // ── step() — advance every live IP by one instruction ──────────
+  //
+  // Called once per "tick" from the UI run loop (or manually for step/walk).
+  //
+  // Structure:
+  //   Phase 1 — Breakpoint pre-pass:
+  //     Walk all IPs, check breakpoints BEFORE executing. If any BP fires
+  //     with act.break=true, pause the interpreter immediately. Breakpoints
+  //     are checked before tick++ so the displayed tick matches the paused state.
+  //
+  //   Phase 2 — Execute:
+  //     For each live IP: read instruction, execute it, record trace if enabled,
+  //     advance to next cell (unless _skipAdvance is set), collect forked IPs.
+  //
+  //   Phase 3 — Collect:
+  //     Replace this.ips with the next array (live IPs + newly forked IPs).
+  //     If no IPs survive and halt hasn't been triggered, halt now.
   step(){
     if(this.halted||this.paused)return;
+
+    // next[] collects IPs that survive this tick (including newly forked ones)
     const next=[];
-    // Skip BP pre-pass once after a resume so we don't immediately re-hit same BP
+
+    // ── Phase 1: Breakpoint pre-pass ─────────────────────────
+    // After a resume we skip one pre-pass to avoid immediately re-triggering
+    // the breakpoint we just unpaused from.
     const skipBp=this._skipBpOnce;this._skipBpOnce=false;
     for(const ip of this.ips){
       if(!ip.alive)continue;
+      if(ip.dormant){continue;}
       const c=this.space.get(ip.x,ip.y,ip.z);
       const doTrace=(this.traceGlobal||ip.tracing)&&Interpreter._shouldTrace(c);
-      // — Breakpoint check (before tick increment so tick matches display) —
+      // Check every enabled BP against this IP's current position/state
       let bpHit=null;
       if(!skipBp)for(const bp of this.breakpoints){
         if(!bp.enabled)continue;
@@ -1479,29 +1906,45 @@ class Interpreter{
       if(this.paused){next.push(...this.ips.filter(i=>i.alive));break;}
     }
     if(this.paused)return;
+    // ── Phase 2: Execute ─────────────────────────────────────────
     this.tick++;
-    // Age p/g flashes
+
+    // Age p/g flash overlays (each lives for 8 ticks)
     this.pgFlash=this.pgFlash.filter(f=>{f.ttl--;return f.ttl>0;});
+
     for(const ip of this.ips){
       if(!ip.alive)continue;
+      if(ip._wakeup){ip._wakeup = false; ip.dormant = false}
+      if(ip.dormant){next.push(ip);continue;}
 
       const c=this.space.get(ip.x,ip.y,ip.z);
-      // Heatmap
+
+      // Record visit in heatmap: cellKey → Map(ipId → visitCount)
       const hk=`${ip.x}|${ip.y}|${ip.z}`;
       if(!this.heatmap.has(hk))this.heatmap.set(hk,new Map());
       const ipMap=this.heatmap.get(hk);ipMap.set(ip.id,(ipMap.get(ip.id)||0)+1);
+
       const doTrace=(this.traceGlobal||ip.tracing)&&Interpreter._shouldTrace(c);
-      // — Trace pre —
+
+      // Snapshot delta and enable stack recording before execution (for trace diff)
       let tracePre=null;
       if(doTrace){
         tracePre={ddx:ip.dx,ddy:ip.dy,ddz:ip.dz};
         ip.toss._rec={popped:[],pushed:[]};
       }
-      // — Execute —
+
+      // ── Execute instruction ───────────────────────────────
       if(ip.stringMode){
-        if(c===34){ip.stringMode=false;} // closing " — falls through to trace post below
-        else if(c===32){
-          ip.toss.push(32); // push happens here, _rec will capture it if set
+        if(c===34){
+          // Closing " — exit string mode. Falls through to trace-post below.
+          ip.stringMode=false;
+        } else if(c===32){
+          // SGML-space rule (Funge-98 spec §6):
+          // A run of one or more spaces inside a string counts as a SINGLE space (32).
+          // Only one 32 is pushed regardless of how many consecutive spaces there are.
+          // This matches how spaces are skipped in normal mode — the program text
+          // can freely use multiple spaces for alignment without affecting string values.
+          ip.toss.push(32); // push exactly one space for the entire run
           this._advance(ip);
           let g=0;
           while(this.space.get(ip.x,ip.y,ip.z)===32&&g++<1e5){
@@ -1548,20 +1991,53 @@ class Interpreter{
           if(ip.traceLog.length>10000)ip.traceLog.shift();
         }
       }
+      // ── Advance and collect ──────────────────────────────────
       if(ip.alive){
-        if(ip._skipAdvance){ip._skipAdvance=false;}else{this._advance(ip);}
+        // _skipAdvance is set by PAWS (Q instruction) to hold the IP in place
+        // for one tick while a setTimeout fires to restore the delta, and by IIPC.
+        // to hold the IP in place entirely until it is activated by another IP.
+        if(ip._skipAdvance||ip.dormant){ip._skipAdvance=false;}else{this._advance(ip);}
+
+        // If this tick produced a fork (t instruction), advance the child
+        // IP past the t cell and add it to next tick's roster.
         if(ip._fork){this._advance(ip._fork);next.push(ip._fork);ip._fork=null;}
+
         next.push(ip);
-      }else this.deadIps.push(ip);
+      }else{
+        this.deadIps.push(ip);
+      }
     }
+
+    // ── Phase 3: Collect ─────────────────────────────────────
     this.ips=next;
+
+    // If all IPs are dead and nothing explicitly halted (via q), halt now.
     if(!next.length&&!this.halted){this.halted=true;if(this.onHalt)this.onHalt(0);}
   }
+  // Append s to output and notify UI
   emit(s){this.output+=s;if(this.onOut)this.onOut(s);}
+
+  // Read one character from input buffer, advancing position.
+  // Returns null (causing ~ to reflect) if the buffer is exhausted.
   readChar(){if(this.inputPos>=this.inputBuf.length)return null;return this.inputBuf.charCodeAt(this.inputPos++);}
-  readInt(){const s=this.inputBuf.substring(this.inputPos);const m=s.match(/([+\-]?\d+)/);if(!m){this.inputPos=this.inputBuf.length;return null;}const idx=s.indexOf(m[0]);this.inputPos+=idx+m[0].length;return parseInt(m[0],10);}
+
+  // Read the next integer from input, skipping non-numeric characters.
+  // Returns null (causing & to reflect) if no integer is found.
+  readInt(){
+    const s=this.inputBuf.substring(this.inputPos);
+    const m=s.match(/([+\-]?\d+)/);
+    if(!m){this.inputPos=this.inputBuf.length;return null;}
+    const idx=s.indexOf(m[0]);
+    this.inputPos+=idx+m[0].length;
+    return parseInt(m[0],10);
+  }
+
+  // Append a line of input (adds trailing newline for ~ to consume)
   feedInput(s){this.inputBuf+=s+'\n';}
+
+  // Reset input buffer entirely
   clearInput(){this.inputBuf='';this.inputPos=0;}
+
   get inputRemaining(){return Math.max(0,this.inputBuf.length-this.inputPos);}
   get inputPreview(){return this.inputBuf.slice(this.inputPos);}
 }
@@ -1569,8 +2045,6 @@ class Interpreter{
 /* ═══════════════════════════════════════════════════════════
    THEMES
    ═══════════════════════════════════════════════════════════ */
-
-// ── Theme definitions ────────────────────────────────────
 
 const THEMES = {
   ocean:{
@@ -1818,6 +2292,7 @@ const THEMES = {
 };
 
 
+
 // ── App state · Tabs · Undo · Execution control ──────────
 // Requires: funge-space.js, interpreter.js
 
@@ -1849,6 +2324,25 @@ function _viewCoords(x,y,z){
 }
 function viewGet(x,y,z){const c=_viewCoords(x,y,z);return(appMode==='run'&&interp?interp.space:editSpace).get(c.x,c.y,c.z);}
 function viewUndoableSet(x,y,z,code,grouping){const c=_viewCoords(x,y,z);undoableSet(c.x,c.y,c.z,code,grouping);}
+// Maps screen (col, row) → funge-space {x,y,z} — used by grid.js
+function viewCoords(c,r){
+  switch(viewMode){
+    case 'xz': return {x:vx+c, y:vz,   z:vy+r};
+    case 'yz': return {x:vz,   y:vx+c, z:vy+r};
+    default:   return {x:vx+c, y:vy+r, z:vz};
+  }
+}
+// Maps funge-space → screen {c,r}, or null if off-screen/wrong plane
+function screenFromFunge(fx,fy,fz){
+  let c,r;
+  switch(viewMode){
+    case 'xz': if(fy!==vz)return null; c=fx-vx; r=fz-vy; break;
+    case 'yz': if(fx!==vz)return null; c=fy-vx; r=fz-vy; break;
+    default:   if(fz!==vz)return null; c=fx-vx; r=fy-vy;
+  }
+  if(c<0||r<0||c>=cols||r>=rows)return null;
+  return {c,r};
+}
 
 /* ═══════════════════════════════════════════════════════════
    UNDO / REDO
@@ -2257,15 +2751,27 @@ function drawGrid(){
   const rW=28,rH=16;
   const rulerFs=Math.max(7,Math.round(CELL*0.45));
   const cellFs=Math.max(8,Math.round(CELL*0.58));
+  // Axis labels depend on which plane is being viewed:
+  //   XY: horizontal=X, vertical=Y
+  //   XZ: horizontal=X, vertical=Z
+  //   YZ: horizontal=Y, vertical=Z
+  const _axisH = viewMode==='yz' ? 'Y' : 'X';
+  const _axisV = viewMode==='xy' ? 'Y' : 'Z';
+
   ctx.font=`${rulerFs}px monospace`;
-  for(let c=0;c<cols;c++){const wx=vx+c;if(wx%5===0){ctx.fillStyle=wx%10===0?TC.rulerMaj:TC.rulerMin;ctx.textAlign='center';ctx.fillText(String(wx),rW+c*CELL+CELL/2,12);}}
-  for(let r=0;r<rows;r++){const wy=vy+r;if(wy%5===0){ctx.fillStyle=wy%10===0?TC.rulerMaj:TC.rulerMin;ctx.textAlign='right';ctx.fillText(String(wy),rW-3,rH+r*CELL+CELL/2+4);}}
+  for(let c=0;c<cols;c++){const wx=viewCoords(c,0).x;const wl=viewMode==='yz'?viewCoords(c,0).y:wx;if(wl%5===0){ctx.fillStyle=wl%10===0?TC.rulerMaj:TC.rulerMin;ctx.textAlign='center';ctx.fillText(String(wl),rW+c*CELL+CELL/2,12);}}
+  for(let r=0;r<rows;r++){const wl=viewMode==='xy'?viewCoords(0,r).y:viewCoords(0,r).z;if(wl%5===0){ctx.fillStyle=wl%10===0?TC.rulerMaj:TC.rulerMin;ctx.textAlign='right';ctx.fillText(String(wl),rW-3,rH+r*CELL+CELL/2+4);}}
+
+  // Axis name labels sit in the blank corner cell (top-left, rW x rH pixels)
+  ctx.fillStyle=TC.rulerMaj;
+  ctx.textAlign='center'; ctx.fillText(_axisH, rW/2+2, 12);   // e.g. "X" above horizontal ruler
+  ctx.textAlign='right';  ctx.fillText(_axisV, rW-3, rH/2+4); // e.g. "Y" left of vertical ruler
   ctx.font=`${cellFs}px monospace`;ctx.textAlign='center';
   for(let r=0;r<rows;r++){
     for(let c=0;c<cols;c++){
-      const x=vx+c,y=vy+r,z=vz;
+      const {x,y,z}=viewCoords(c,r);        // real funge coords for ipAt, sel, cursor
       const ip=ipAt.get(`${x}|${y}|${z}`);
-      const code=viewGet(x,y,z);
+      const code=viewGet(vx+c,vy+r,vz);     // screen coords — viewGet remaps internally
       const isSel=selSet.has(`${x},${y},${z}`);
       const isCur=cursorX===x&&cursorY===y&&cursorZ===z;
       const px=rW+c*CELL,py=rH+r*CELL;
@@ -2295,7 +2801,7 @@ function drawGrid(){
     const logMax=Math.log1p(maxVisits);
     const allIps=[...interp.ips,...interp.deadIps];
     for(let r=0;r<rows;r++){for(let c=0;c<cols;c++){
-      const x=vx+c,y=vy+r,z=vz;
+      const {x,y,z}=viewCoords(c,r);
       const ipMap=interp.heatmap.get(`${x}|${y}|${z}`);
       if(!ipMap||!ipMap.size)continue;
       const px=rW+c*CELL,py=rH+r*CELL;
@@ -2318,9 +2824,9 @@ function drawGrid(){
   // ── p/g flash overlay ────────────────────────────────────
   if(showPgFlash&&appMode==='run'&&interp&&interp.pgFlash.length){
     interp.pgFlash.forEach(f=>{
-      if(f.z!==vz)return;
-      const c=f.x-vx,r=f.y-vy;
-      if(c<0||c>=cols||r<0||r>=rows)return;
+      const sc=screenFromFunge(f.x,f.y,f.z);
+      if(!sc)return;
+      const{c,r}=sc;
       const px=rW+c*CELL,py=rH+r*CELL;
       const alpha=(f.ttl/8)*0.7;
       ctx.fillStyle=f.type==='p'?`rgba(100,200,255,${alpha})`:`rgba(255,220,50,${alpha})`;
@@ -2349,7 +2855,7 @@ function drawGrid(){
       const segs=[];let cx=sx,cy=sy;
       for(let i=0;i<maxSteps;i++){
         const nx=cx+ddx,ny=cy+ddy;
-        const nc=viewGet(nx,ny,vz);
+        const nc=space.get(nx,ny,vz);
         const{px:x1,py:y1}=cellCx(cx,cy);
         const{px:x2,py:y2}=cellCx(nx,ny);
 
@@ -2357,7 +2863,7 @@ function drawGrid(){
           // Draw to #, gap over skipped cell, recurse
           segs.push({x1,y1,x2,y2});
           const lx=nx+ddx*2,ly=ny+ddy*2;
-          const lc=viewGet(lx,ly,vz);
+          const lc=space.get(lx,ly,vz);
           if(TERMINATORS.has(lc)&&lc!==35) return segs.length?[segs]:[];
           const rest=traceRay(lx,ly,ddx,ddy,maxSteps,depth+1);
           return segs.length?[segs,...rest]:rest;
@@ -2368,7 +2874,7 @@ function drawGrid(){
           segs.push({x1,y1,x2,y2});
           let tx=nx+ddx,ty=ny+ddy;
           for(let j=0;j<maxSteps;j++){
-            if(viewGet(tx,ty,vz)===59){
+            if(space.get(tx,ty,vz)===59){
               const rest=traceRay(tx+ddx,ty+ddy,ddx,ddy,maxSteps,depth+1);
               return segs.length?[segs,...rest]:rest;
             }
@@ -2383,7 +2889,7 @@ function drawGrid(){
           segs.push({x1,y1,x2,y2});
           let tx=nx+ddx,ty=ny+ddy;
           for(let j=0;j<maxSteps;j++){
-            const sc=viewGet(tx,ty,vz);
+            const sc=space.get(tx,ty,vz);
             const{px:sx1,py:sy1}=cellCx(tx-ddx,ty-ddy);
             const{px:sx2,py:sy2}=cellCx(tx,ty);
             segs.push({x1:sx1,y1:sy1,x2:sx2,y2:sy2});
@@ -2420,9 +2926,9 @@ function drawGrid(){
 
       // Single # immediately adjacent: IP skips us, no feed
       // ## immediately adjacent: cancels, IP lands on us, proceed
-      const adj=viewGet(hx+ddx,hy+ddy,vz);
+      const adj=space.get(hx+ddx,hy+ddy,vz);
       if(adj===35){
-        if(viewGet(hx+ddx*2,hy+ddy*2,vz)!==35) return null;
+        if(space.get(hx+ddx*2,hy+ddy*2,vz)!==35) return null;
       }
 
       const segs=[];
@@ -2432,7 +2938,7 @@ function drawGrid(){
 
       for(let i=0;i<maxSteps;i++){
         const nx=cx+ddx,ny=cy+ddy;
-        const nc=viewGet(nx,ny,vz);
+        const nc=space.get(nx,ny,vz);
         const{px:x1,py:y1}=cellCx(cx,cy);
         const{px:x2,py:y2}=cellCx(nx,ny);
         segs.push({x1,y1,x2,y2});
@@ -2529,7 +3035,7 @@ canvas.addEventListener('mousedown',e=>{
   if(e.button!==0)return;const{cx,cy}=canvasCell(e);if(cx==null)return;
   if(e.ctrlKey||e.metaKey||e.shiftKey){const k=`${cx},${cy},${vz}`;if(selSet.has(k))selSet.delete(k);else selSet.add(k);refresh();}
   else if(appMode==='edit'){
-    _flushBurst();cursorX=cx;cursorY=cy;cursorZ=vz;dragAnchor={x:cx,y:cy};canvas.focus();
+    _flushBurst();if(!e.shiftKey)selSet=new Set();cursorX=cx;cursorY=cy;cursorZ=vz;dragAnchor={x:cx,y:cy};canvas.focus();
     // Only scroll to follow cursor if click is in the safe interior (not in the edge-pan border)
     const inBorder=cx<vx+EDGE_PAD||cx>vx+cols-1-EDGE_PAD||cy<vy+EDGE_PAD||cy>vy+rows-1-EDGE_PAD;
     if(!inBorder)followCursor();
@@ -2596,14 +3102,14 @@ canvas.addEventListener('keydown',e=>{
     case 'ArrowDown':cursorY++;break;case 'ArrowUp':cursorY--;break;
     case 'PageUp':vz++;cursorZ=vz;break;
     case 'PageDown':vz=negSpace?vz-1:Math.max(0,vz-1);cursorZ=vz;break;
-    case 'Delete':if(selSet.size){deleteSelection();break;}if(negSpace||(x>=0&&y>=0&&z>=0))viewUndoableSet(x,y,z,32,false);cursorX+=wDir.dx;cursorY+=wDir.dy;cursorZ+=wDir.dz;break;
-    case 'Backspace':if(negSpace||(x>=0&&y>=0&&z>=0))viewUndoableSet(x,y,z,32,false);cursorX-=wDir.dx;cursorY-=wDir.dy;cursorZ-=wDir.dz;break;
+    case 'Delete':if(selSet.size){deleteSelection();break;}if(negSpace||(x>=0&&y>=0&&z>=0))undoableSet(x,y,z,32,false);cursorX+=wDir.dx;cursorY+=wDir.dy;cursorZ+=wDir.dz;break;
+    case 'Backspace':if(negSpace||(x>=0&&y>=0&&z>=0))undoableSet(x,y,z,32,false);cursorX-=wDir.dx;cursorY-=wDir.dy;cursorZ-=wDir.dz;break;
     default:
       if(e.key.length===1){
         if(negSpace||(x>=0&&y>=0&&z>=0)){
           const code=e.key.charCodeAt(0);
-          const wasAlready=viewGet(x,y,z)===code;
-          viewUndoableSet(x,y,z,code,true);
+          const wasAlready=editSpace.get(x,y,z)===code;
+          undoableSet(x,y,z,code,true);
           if(autoDir){
             if(code===34&&!wasAlready){autoDirStringPaused=!autoDirStringPaused;renderWriteDirs();}
             else if(code===39&&!autoDirStringPaused){autoDirSkipNext=true;renderWriteDirs();}
@@ -2629,7 +3135,7 @@ function canvasCell(e){const r=canvas.getBoundingClientRect();const mx=(e.client
 function pasteCharAtCursor(code){
   if(appMode!=='edit')return;
   const x=cursorX!==null?cursorX:vx,y=cursorY!==null?cursorY:vy,z=cursorZ!==null?cursorZ:vz;
-  if(negSpace||(x>=0&&y>=0&&z>=0))viewUndoableSet(x,y,z,code,false);
+  if(negSpace||(x>=0&&y>=0&&z>=0))undoableSet(x,y,z,code,false);
   if(cursorX!==null){
     cursorX+=wDir.dx;cursorY+=wDir.dy;cursorZ+=wDir.dz;
     if(!negSpace){if(cursorX<0)cursorX=0;if(cursorY<0)cursorY=0;if(cursorZ<0)cursorZ=0;}
@@ -2700,7 +3206,10 @@ function renderOutput(){
   if(out.length===_lastOutputLen)return;
   _lastOutputLen=out.length;
   const p=document.getElementById('outpre');
-  p.textContent=out;
+  let s=out;
+  while(/[^\x08]\x08/.test(s))s=s.replace(/[^\x08]\x08/g,'');
+  s=s.replace(/^\x08+/,'');
+  p.textContent=s;
   p.parentElement.scrollTop=99999;
 }
 function renderTopbar(){
@@ -2717,7 +3226,7 @@ function renderTopbar(){
 }
 function renderNav(){
   document.getElementById('vzlabel').textContent=vz;
-  document.getElementById('scrollAxisLabel').textContent=viewMode==='xy'?'Z':viewMode==='xz'?'Y':'X';
+  const _sal=document.getElementById('scrollAxisLabel');if(_sal)_sal.textContent=viewMode==='xy'?'Z':viewMode==='xz'?'Y':'X';
   document.getElementById('xylabel').textContent=`${vx},${vy}`;
   const hasSel=selSet.size>0;document.getElementById('sellabel').textContent=hasSel?`${selSet.size} sel`:'';
   document.getElementById('btnCopyBP').disabled=!hasSel;document.getElementById('btnDelSel').disabled=!hasSel||appMode!=='edit';
@@ -3201,18 +3710,14 @@ document.getElementById('chkTrace').onchange=e=>{
 // ── View mode buttons ──────────────────────────────────────
 function setViewMode(m){
   viewMode=m;
-  ['XY','XZ','YZ'].forEach(v=>document.getElementById('btnView'+v).classList.toggle('active',v.toLowerCase()===m));
+  ['XY','XZ','YZ'].forEach(v=>{const el=document.getElementById('btnView'+v);if(el)el.classList.toggle('active',v.toLowerCase()===m);});
   refresh();
 }
-document.getElementById('btnViewXY').onclick=()=>setViewMode('xy');
-document.getElementById('btnViewXZ').onclick=()=>setViewMode('xz');
-document.getElementById('btnViewYZ').onclick=()=>setViewMode('yz');
+['XY','XZ','YZ'].forEach(v=>{const el=document.getElementById('btnView'+v);if(el)el.onclick=()=>setViewMode(v.toLowerCase());});
 
 // ── Auto-switch direction chars ───────────────────────────────
-document.getElementById('chkAutoSwitchChars').onchange=e=>{
-  autoSwitchChars=e.target.checked;
-  refresh();
-};
+const _chkAsc=document.getElementById('chkAutoSwitchChars');
+if(_chkAsc)_chkAsc.onchange=e=>{autoSwitchChars=e.target.checked;refresh();};
 
 /* ═══ TRACE VIEWER ═══ */
 function toggleIpTrace(ipId){
@@ -3540,5 +4045,34 @@ refresh();
 
 </script>
 
+<!-- ── Browser shortcut suppression ── -->
+<script>
+document.addEventListener('contextmenu', e => {
+  if (!e.target.matches('input,textarea,select')) e.preventDefault();
+});
+document.addEventListener('keydown', e => {
+  const ctrl = e.ctrlKey || e.metaKey;
+  if (!ctrl && !e.altKey) return;
+  const k = e.key.toLowerCase();
+  const block = (
+    (ctrl && k === 's') ||
+    (ctrl && k === 'p') ||
+    (ctrl && k === 'u') ||
+    (ctrl && k === 'n') ||
+    (ctrl && k === 'w') ||
+    (ctrl && k === 'l') ||
+    (ctrl && k === 'e') ||
+    (ctrl && e.shiftKey && k === 'i') ||
+    (ctrl && e.shiftKey && k === 'j') ||
+    (ctrl && e.shiftKey && k === 'c') ||
+    (e.key === 'F1') ||
+    (e.key === 'F3') ||
+    (e.key === 'F5') ||
+    (e.key === 'F7') ||
+    (ctrl && e.key === 'F5')
+  );
+  if (block) e.preventDefault();
+}, { capture: true });
+</script>
 </body>
 </html>

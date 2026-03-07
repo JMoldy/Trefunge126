@@ -30,6 +30,25 @@ function _viewCoords(x,y,z){
 }
 function viewGet(x,y,z){const c=_viewCoords(x,y,z);return(appMode==='run'&&interp?interp.space:editSpace).get(c.x,c.y,c.z);}
 function viewUndoableSet(x,y,z,code,grouping){const c=_viewCoords(x,y,z);undoableSet(c.x,c.y,c.z,code,grouping);}
+// Maps screen (col, row) → funge-space {x,y,z} — used by grid.js
+function viewCoords(c,r){
+  switch(viewMode){
+    case 'xz': return {x:vx+c, y:vz,   z:vy+r};
+    case 'yz': return {x:vz,   y:vx+c, z:vy+r};
+    default:   return {x:vx+c, y:vy+r, z:vz};
+  }
+}
+// Maps funge-space → screen {c,r}, or null if off-screen/wrong plane
+function screenFromFunge(fx,fy,fz){
+  let c,r;
+  switch(viewMode){
+    case 'xz': if(fy!==vz)return null; c=fx-vx; r=fz-vy; break;
+    case 'yz': if(fx!==vz)return null; c=fy-vx; r=fz-vy; break;
+    default:   if(fz!==vz)return null; c=fx-vx; r=fy-vy;
+  }
+  if(c<0||r<0||c>=cols||r>=rows)return null;
+  return {c,r};
+}
 
 /* ═══════════════════════════════════════════════════════════
    UNDO / REDO

@@ -32,15 +32,27 @@ function drawGrid(){
   const rW=28,rH=16;
   const rulerFs=Math.max(7,Math.round(CELL*0.45));
   const cellFs=Math.max(8,Math.round(CELL*0.58));
+  // Axis labels depend on which plane is being viewed:
+  //   XY: horizontal=X, vertical=Y
+  //   XZ: horizontal=X, vertical=Z
+  //   YZ: horizontal=Y, vertical=Z
+  const _axisH = viewMode==='yz' ? 'Y' : 'X';
+  const _axisV = viewMode==='xy' ? 'Y' : 'Z';
+
   ctx.font=`${rulerFs}px monospace`;
-  for(let c=0;c<cols;c++){const wx=vx+c;if(wx%5===0){ctx.fillStyle=wx%10===0?TC.rulerMaj:TC.rulerMin;ctx.textAlign='center';ctx.fillText(String(wx),rW+c*CELL+CELL/2,12);}}
-  for(let r=0;r<rows;r++){const wy=vy+r;if(wy%5===0){ctx.fillStyle=wy%10===0?TC.rulerMaj:TC.rulerMin;ctx.textAlign='right';ctx.fillText(String(wy),rW-3,rH+r*CELL+CELL/2+4);}}
+  for(let c=0;c<cols;c++){const wx=viewCoords(c,0).x;const wl=viewMode==='yz'?viewCoords(c,0).y:wx;if(wl%5===0){ctx.fillStyle=wl%10===0?TC.rulerMaj:TC.rulerMin;ctx.textAlign='center';ctx.fillText(String(wl),rW+c*CELL+CELL/2,12);}}
+  for(let r=0;r<rows;r++){const wl=viewMode==='xy'?viewCoords(0,r).y:viewCoords(0,r).z;if(wl%5===0){ctx.fillStyle=wl%10===0?TC.rulerMaj:TC.rulerMin;ctx.textAlign='right';ctx.fillText(String(wl),rW-3,rH+r*CELL+CELL/2+4);}}
+
+  // Axis name labels sit in the blank corner cell (top-left, rW x rH pixels)
+  ctx.fillStyle=TC.rulerMaj;
+  ctx.textAlign='center'; ctx.fillText(_axisH, rW/2+2, 12);   // e.g. "X" above horizontal ruler
+  ctx.textAlign='right';  ctx.fillText(_axisV, rW-3, rH/2+4); // e.g. "Y" left of vertical ruler
   ctx.font=`${cellFs}px monospace`;ctx.textAlign='center';
   for(let r=0;r<rows;r++){
     for(let c=0;c<cols;c++){
-      const x=vx+c,y=vy+r,z=vz;
+      const {x,y,z}=viewCoords(c,r);        // real funge coords for ipAt, sel, cursor
       const ip=ipAt.get(`${x}|${y}|${z}`);
-      const code=viewGet(x,y,z);
+      const code=viewGet(vx+c,vy+r,vz);     // screen coords — viewGet remaps internally
       const isSel=selSet.has(`${x},${y},${z}`);
       const isCur=cursorX===x&&cursorY===y&&cursorZ===z;
       const px=rW+c*CELL,py=rH+r*CELL;
@@ -70,7 +82,7 @@ function drawGrid(){
     const logMax=Math.log1p(maxVisits);
     const allIps=[...interp.ips,...interp.deadIps];
     for(let r=0;r<rows;r++){for(let c=0;c<cols;c++){
-      const x=vx+c,y=vy+r,z=vz;
+      const {x,y,z}=viewCoords(c,r);
       const ipMap=interp.heatmap.get(`${x}|${y}|${z}`);
       if(!ipMap||!ipMap.size)continue;
       const px=rW+c*CELL,py=rH+r*CELL;
@@ -93,9 +105,9 @@ function drawGrid(){
   // ── p/g flash overlay ────────────────────────────────────
   if(showPgFlash&&appMode==='run'&&interp&&interp.pgFlash.length){
     interp.pgFlash.forEach(f=>{
-      if(f.z!==vz)return;
-      const c=f.x-vx,r=f.y-vy;
-      if(c<0||c>=cols||r<0||r>=rows)return;
+      const sc=screenFromFunge(f.x,f.y,f.z);
+      if(!sc)return;
+      const{c,r}=sc;
       const px=rW+c*CELL,py=rH+r*CELL;
       const alpha=(f.ttl/8)*0.7;
       ctx.fillStyle=f.type==='p'?`rgba(100,200,255,${alpha})`:`rgba(255,220,50,${alpha})`;
@@ -124,7 +136,7 @@ function drawGrid(){
       const segs=[];let cx=sx,cy=sy;
       for(let i=0;i<maxSteps;i++){
         const nx=cx+ddx,ny=cy+ddy;
-        const nc=viewGet(nx,ny,vz);
+        const nc=space.get(nx,ny,vz);
         const{px:x1,py:y1}=cellCx(cx,cy);
         const{px:x2,py:y2}=cellCx(nx,ny);
 
@@ -132,7 +144,7 @@ function drawGrid(){
           // Draw to #, gap over skipped cell, recurse
           segs.push({x1,y1,x2,y2});
           const lx=nx+ddx*2,ly=ny+ddy*2;
-          const lc=viewGet(lx,ly,vz);
+          const lc=space.get(lx,ly,vz);
           if(TERMINATORS.has(lc)&&lc!==35) return segs.length?[segs]:[];
           const rest=traceRay(lx,ly,ddx,ddy,maxSteps,depth+1);
           return segs.length?[segs,...rest]:rest;
@@ -143,7 +155,7 @@ function drawGrid(){
           segs.push({x1,y1,x2,y2});
           let tx=nx+ddx,ty=ny+ddy;
           for(let j=0;j<maxSteps;j++){
-            if(viewGet(tx,ty,vz)===59){
+            if(space.get(tx,ty,vz)===59){
               const rest=traceRay(tx+ddx,ty+ddy,ddx,ddy,maxSteps,depth+1);
               return segs.length?[segs,...rest]:rest;
             }
@@ -158,7 +170,7 @@ function drawGrid(){
           segs.push({x1,y1,x2,y2});
           let tx=nx+ddx,ty=ny+ddy;
           for(let j=0;j<maxSteps;j++){
-            const sc=viewGet(tx,ty,vz);
+            const sc=space.get(tx,ty,vz);
             const{px:sx1,py:sy1}=cellCx(tx-ddx,ty-ddy);
             const{px:sx2,py:sy2}=cellCx(tx,ty);
             segs.push({x1:sx1,y1:sy1,x2:sx2,y2:sy2});
@@ -195,9 +207,9 @@ function drawGrid(){
 
       // Single # immediately adjacent: IP skips us, no feed
       // ## immediately adjacent: cancels, IP lands on us, proceed
-      const adj=viewGet(hx+ddx,hy+ddy,vz);
+      const adj=space.get(hx+ddx,hy+ddy,vz);
       if(adj===35){
-        if(viewGet(hx+ddx*2,hy+ddy*2,vz)!==35) return null;
+        if(space.get(hx+ddx*2,hy+ddy*2,vz)!==35) return null;
       }
 
       const segs=[];
@@ -207,7 +219,7 @@ function drawGrid(){
 
       for(let i=0;i<maxSteps;i++){
         const nx=cx+ddx,ny=cy+ddy;
-        const nc=viewGet(nx,ny,vz);
+        const nc=space.get(nx,ny,vz);
         const{px:x1,py:y1}=cellCx(cx,cy);
         const{px:x2,py:y2}=cellCx(nx,ny);
         segs.push({x1,y1,x2,y2});
@@ -304,7 +316,7 @@ canvas.addEventListener('mousedown',e=>{
   if(e.button!==0)return;const{cx,cy}=canvasCell(e);if(cx==null)return;
   if(e.ctrlKey||e.metaKey||e.shiftKey){const k=`${cx},${cy},${vz}`;if(selSet.has(k))selSet.delete(k);else selSet.add(k);refresh();}
   else if(appMode==='edit'){
-    _flushBurst();cursorX=cx;cursorY=cy;cursorZ=vz;dragAnchor={x:cx,y:cy};canvas.focus();
+    _flushBurst();if(!e.shiftKey)selSet=new Set();cursorX=cx;cursorY=cy;cursorZ=vz;dragAnchor={x:cx,y:cy};canvas.focus();
     // Only scroll to follow cursor if click is in the safe interior (not in the edge-pan border)
     const inBorder=cx<vx+EDGE_PAD||cx>vx+cols-1-EDGE_PAD||cy<vy+EDGE_PAD||cy>vy+rows-1-EDGE_PAD;
     if(!inBorder)followCursor();
@@ -371,14 +383,14 @@ canvas.addEventListener('keydown',e=>{
     case 'ArrowDown':cursorY++;break;case 'ArrowUp':cursorY--;break;
     case 'PageUp':vz++;cursorZ=vz;break;
     case 'PageDown':vz=negSpace?vz-1:Math.max(0,vz-1);cursorZ=vz;break;
-    case 'Delete':if(selSet.size){deleteSelection();break;}if(negSpace||(x>=0&&y>=0&&z>=0))viewUndoableSet(x,y,z,32,false);cursorX+=wDir.dx;cursorY+=wDir.dy;cursorZ+=wDir.dz;break;
-    case 'Backspace':if(negSpace||(x>=0&&y>=0&&z>=0))viewUndoableSet(x,y,z,32,false);cursorX-=wDir.dx;cursorY-=wDir.dy;cursorZ-=wDir.dz;break;
+    case 'Delete':if(selSet.size){deleteSelection();break;}if(negSpace||(x>=0&&y>=0&&z>=0))undoableSet(x,y,z,32,false);cursorX+=wDir.dx;cursorY+=wDir.dy;cursorZ+=wDir.dz;break;
+    case 'Backspace':if(negSpace||(x>=0&&y>=0&&z>=0))undoableSet(x,y,z,32,false);cursorX-=wDir.dx;cursorY-=wDir.dy;cursorZ-=wDir.dz;break;
     default:
       if(e.key.length===1){
         if(negSpace||(x>=0&&y>=0&&z>=0)){
           const code=e.key.charCodeAt(0);
-          const wasAlready=viewGet(x,y,z)===code;
-          viewUndoableSet(x,y,z,code,true);
+          const wasAlready=editSpace.get(x,y,z)===code;
+          undoableSet(x,y,z,code,true);
           if(autoDir){
             if(code===34&&!wasAlready){autoDirStringPaused=!autoDirStringPaused;renderWriteDirs();}
             else if(code===39&&!autoDirStringPaused){autoDirSkipNext=true;renderWriteDirs();}
@@ -404,7 +416,7 @@ function canvasCell(e){const r=canvas.getBoundingClientRect();const mx=(e.client
 function pasteCharAtCursor(code){
   if(appMode!=='edit')return;
   const x=cursorX!==null?cursorX:vx,y=cursorY!==null?cursorY:vy,z=cursorZ!==null?cursorZ:vz;
-  if(negSpace||(x>=0&&y>=0&&z>=0))viewUndoableSet(x,y,z,code,false);
+  if(negSpace||(x>=0&&y>=0&&z>=0))undoableSet(x,y,z,code,false);
   if(cursorX!==null){
     cursorX+=wDir.dx;cursorY+=wDir.dy;cursorZ+=wDir.dz;
     if(!negSpace){if(cursorX<0)cursorX=0;if(cursorY<0)cursorY=0;if(cursorZ<0)cursorZ=0;}

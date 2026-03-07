@@ -605,5 +605,34 @@ canvas.bpcanvas{display:block;margin:3px 0;border:1px solid var(--border);max-he
 </div>
 <!-- BUNDLE_SCRIPTS -->
 
+<!-- ── Browser shortcut suppression ── -->
+<script>
+document.addEventListener('contextmenu', e => {
+  if (!e.target.matches('input,textarea,select')) e.preventDefault();
+});
+document.addEventListener('keydown', e => {
+  const ctrl = e.ctrlKey || e.metaKey;
+  if (!ctrl && !e.altKey) return;
+  const k = e.key.toLowerCase();
+  const block = (
+    (ctrl && k === 's') ||
+    (ctrl && k === 'p') ||
+    (ctrl && k === 'u') ||
+    (ctrl && k === 'n') ||
+    (ctrl && k === 'w') ||
+    (ctrl && k === 'l') ||
+    (ctrl && k === 'e') ||
+    (ctrl && e.shiftKey && k === 'i') ||
+    (ctrl && e.shiftKey && k === 'j') ||
+    (ctrl && e.shiftKey && k === 'c') ||
+    (e.key === 'F1') ||
+    (e.key === 'F3') ||
+    (e.key === 'F5') ||
+    (e.key === 'F7') ||
+    (ctrl && e.key === 'F5')
+  );
+  if (block) e.preventDefault();
+}, { capture: true });
+</script>
 </body>
 </html>

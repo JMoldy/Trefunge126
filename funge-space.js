@@ -66,9 +66,12 @@ class IP{
     this.fpCache=new Array(26).fill(null); // A-Z fast cache: current top handler or null
     this.tracing=false;         // per-IP trace enabled
     this.traceLog=[];           // ring buffer of trace entries
+    this.parent = -1            // for setting up IIPC fingerprint
+    this.dormant = false        // ditto
   }
   fork(){
     const c=new IP();
+    c.parent = this.id;
     c.x=this.x;c.y=this.y;c.z=this.z;
     c.dx=-this.dx;c.dy=-this.dy;c.dz=-this.dz;
     c.toss=this.toss.clone();c.soss=this.soss.map(s=>s.clone());
@@ -77,6 +80,7 @@ class IP{
     this.fp.forEach((stk,k)=>c.fp.set(k,[...stk]));
     c.fpCache=this.fpCache.slice();
     c.rotAxis={...this.rotAxis}; // child inherits rotation axis
+    if(this._fwd){c._fwd={...this._fwd};c._up={...this._up};c._right={...this._right};}
     c.tracing=this.tracing;
     return c;
   }
