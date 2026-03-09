@@ -24,7 +24,7 @@ FP_REGISTRY.push(function(libs) {
     M: () => new Date().getUTCMinutes(),
     O: () => new Date().getUTCMonth() + 1,
     S: () => new Date().getUTCSeconds(),
-    W: () => (new Date().getUTCDay() + 6) % 7 + 1,  // ISO 8601: Mon=1 Sun=7
+    W: () => new Date().getUTCDay(),  // Sun 0 Sat 6
     Y: () => new Date().getUTCFullYear(),
   } : {
     D: () => new Date().getDate(),
@@ -33,7 +33,7 @@ FP_REGISTRY.push(function(libs) {
     M: () => new Date().getMinutes(),
     O: () => new Date().getMonth() + 1,
     S: () => new Date().getSeconds(),
-    W: () => (new Date().getDay() + 6) % 7 + 1,     // ISO 8601: Mon=1 Sun=7
+    W: () => new Date().getDay(),     // Sun 0 Sat 6
     Y: () => new Date().getFullYear(),
   };
 

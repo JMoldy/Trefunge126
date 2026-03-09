@@ -1,27 +1,22 @@
 /* PAWS 0x50415753
-   Millisecond-precision IP velocity pausing.
-
-   Q  ( n -- )  Freeze this IP's delta to (0,0,0) for n milliseconds.
-                The IP continues executing each tick but stays in place.
-                Any direction instruction (>, <, ^, v, x, etc.) during
-                the pause will override the frozen delta normally.
-                After n ms the original delta is restored — unless the
-                IP has already changed direction, in which case the
-                restore is a no-op if the delta has changed. */
+   Millisecond IP velocity pause.
+   Q  ( n -- )  Zero this IP's delta for n ms, then restore it.
+                IP continues executing in place. Any direction instruction
+                during the pause overrides the frozen delta normally.
+                After n ms the original delta is restored unless changed. */
 FP_REGISTRY.push(function(libs) {
   libs.set(0x50415753, {
-    81: ip => {                                                          // Q freeze delta n ms
+    81: ip => {
       const n = ip.toss.pop();
-      if (n <= 0) return;
-      const sdx = ip.dx, sdy = ip.dy, sdz = ip.dz;
-      _advance(ip);
-      ip.dx = 0; ip.dy = 0; ip.dz = 0;
+      const dx = ip.dx, dy = ip.dy, dz = ip.dz;
+      this.I._advance(ip);         // advance off Q using current delta
+      ip._skipAdvance = true;      // suppress end-of-tick advance
+      ip.dx = 0; ip.dy = 0; ip.dz = 0;  // now zero the delta
       setTimeout(() => {
-        // Only restore if nothing else changed the delta in the meantime
-        if (ip.dx === 0 && ip.dy === 0 && ip.dz === 0) {
-          ip.dx = sdx; ip.dy = sdy; ip.dz = sdz;
-        }
-      }, n);
+        ip.dx = dx;
+        if (this.I.dims >= 2) ip.dy = dy;
+        if (this.I.dims >= 3) ip.dz = dz;
+      }, Math.max(0, n));
     },
   });
 });

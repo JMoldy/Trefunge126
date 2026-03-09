@@ -21,7 +21,7 @@ FP_REGISTRY.push(function(libs) {
       const n = ip.toss.pop(), d = ip.toss.d;
       if (n === 0) return;
       if (n > 0) {
-        const item = d.splice(Math.max(0, d.length - n), 1)[0] ?? 0;
+        const item = d.splice(Math.max(0, d.length - 1 - n), 1)[0] ?? 0;
         d.push(item);
       } else {
         const item = d.pop() ?? 0;

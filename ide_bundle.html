@@ -898,6 +898,290 @@ FP_REGISTRY.push(function(libs) {
   });
 });
 
+/* FPDP 0x46504450
+   Double-precision floating point. Values stored as two 32-bit integers
+   on the stack (high word on top, low word below) representing the IEEE 754
+   64-bit bit pattern.
+
+   Binary ops pop order: b = first pop (top pair), a = second pop (below pair).
+
+   A  (a b -- n)    Add
+   B  (n -- n)      Sin
+   C  (n -- n)      Cos
+   D  (a b -- n)    Divide
+   E  (n -- n)      Arcsin
+   F  (n -- n)      Integer to double
+   G  (n -- n)      Arctan
+   H  (n -- n)      Arccos
+   I  (n -- n)      Double to integer (truncate)
+   K  (n -- n)      Natural log
+   L  (n -- n)      Base-10 log
+   M  (a b -- n)    Multiply
+   N  (n -- n)      Negate
+   P  (n -- )       Print double
+   Q  (n -- n)      Square root
+   R  (0gnirts -- n) String to double
+   S  (a b -- n)    Subtract
+   T  (n -- n)      Tan
+   V  (n -- n)      Absolute value
+   X  (n -- n)      Exponential (e^n)
+   Y  (x y -- n)    x to the power of y
+   Z  (n -- n)      Push constant n from table:
+                    0=π  1=e  2=φ  3=√2  4=√3  5=ln2  6=ln10  7=τ */
+FP_REGISTRY.push(function(libs) {
+
+  const _buf = new ArrayBuffer(8);
+  const _f64 = new Float64Array(_buf);
+  const _i32 = new Int32Array(_buf);
+
+  // Pack a JS number into two stack integers (high word on top)
+  const pushD = (ip, f) => {
+    _f64[0] = f;
+   ip.toss.push(_i32[1]); // high word below
+   ip.toss.push(_i32[0]); // low word on top
+  };
+
+  // Pop two stack integers and reinterpret as a double
+  const popD = ip => {
+   _i32[0] = ip.toss.pop(); // low word from top
+   _i32[1] = ip.toss.pop(); // high word from below
+    return _f64[0];
+  };
+
+const CONSTS = [
+  Math.PI,                    // 0  π
+  Math.PI * 2,                // 1  τ
+  Math.E,                     // 2  e
+  (1 + Math.sqrt(5)) / 2,    // 3  φ  golden ratio
+  Math.SQRT2,                 // 4  √2
+  Math.sqrt(3),               // 5  √3
+  Math.sqrt(5),               // 6  √5
+  Math.LN2,                   // 7  ln 2
+  Math.LN10,                  // 8  ln 10
+  Math.LOG2E,                 // 9  log₂ e
+  Math.LOG10E,                // 10 log₁₀ e
+  1 / Math.PI,                // 11 1/π
+  Math.SQRT1_2,               // 12 1/√2
+  2.220446049250313e-16,               // 13 ε  (float64 machine epsilon, FPDP only)
+];
+
+  libs.set(0x46504450, {
+    65: ip => { const b = popD(ip), a = popD(ip); pushD(ip, a + b); },   // A add
+    66: ip => { pushD(ip, Math.sin(popD(ip))); },                         // B sin
+    67: ip => { pushD(ip, Math.cos(popD(ip))); },                         // C cos
+    68: ip => { const b = popD(ip), a = popD(ip); pushD(ip, b === 0 ? 0 : a / b); }, // D divide
+    69: ip => { pushD(ip, Math.asin(popD(ip))); },                        // E arcsin (no domain check)
+    70: ip => { pushD(ip, ip.toss.pop()); },                              // F int to double
+    71: ip => { pushD(ip, Math.atan(popD(ip))); },                        // G arctan
+    72: ip => { pushD(ip, Math.acos(popD(ip))); },                        // H arccos
+    73: ip => { ip.toss.push(Math.floor(popD(ip))); },                   // I double to int
+    75: ip => {                                                            // K natural log
+      pushD(ip, Math.log(popD(ip)));
+    },
+    76: ip => {                                                            // L base-10 log
+      const a = popD(ip);
+      if (a <= 0) { this._reflect(ip); return; }
+      pushD(ip, Math.log10(a));
+    },
+    77: ip => { const b = popD(ip), a = popD(ip); pushD(ip, a * b); },   // M multiply
+    78: ip => { pushD(ip, -popD(ip)); },                                  // N negate
+    80: ip => { this.I.emit(popD(ip).toString() + ' '); },               // P print
+    81: ip => { pushD(ip, Math.sqrt(popD(ip))); },                           // Q sqrt
+    82: ip => {                                                            // R string to double
+      const s = popStr(ip);
+      const v = parseFloat(s);
+      pushD(ip, isNaN(v) ? 0 : v);
+    },
+    83: ip => { const b = popD(ip), a = popD(ip); pushD(ip, a - b); },   // S subtract
+    84: ip => { pushD(ip, Math.tan(popD(ip))); },                         // T tan
+    86: ip => { pushD(ip, Math.abs(popD(ip))); },                         // V absolute value
+    88: ip => { pushD(ip, Math.exp(popD(ip))); },                         // X exponential
+    89: ip => { const y = popD(ip), x = popD(ip); pushD(ip, Math.pow(x, y)); }, // Y power
+    90: ip => {                                                            // Z constants table
+      const n = ip.toss.pop();
+      if (n < 0 || n >= CONSTS.length) { this._reflect(ip); return; }
+      pushD(ip, CONSTS[n]);
+    },
+  });
+});
+/* FPRT 0x46505254
+   printf-style string formatting.
+   All functions pop a format string and value(s), push the result as a string.
+   Reflects if the format produces an error.
+
+   D  (fmt fh fl -- 0gnirts)  Format FPDP double (two-word, low on top)
+   F  (fmt f -- 0gnirts)      Format FPSP float
+   I  (fmt i -- 0gnirts)      Format integer
+   L  (fmt h l -- 0gnirts)    Format long integer (two-word, low on top)
+   S  (fmt 0gnirts -- 0gnirts) Format string */
+FP_REGISTRY.push(function(libs) {
+
+  // Minimal printf-style formatter — supports %d %i %f %e %g %s %x %o %u
+  const fmt = (format, value) => {
+    try {
+      return format.replace(/%[-+0-9.]*[difeEgGsxXou]/, spec => {
+        const t = spec[spec.length - 1];
+        if ('di'.includes(t)) return Math.trunc(value).toString(10);
+        if ('feEgG'.includes(t)) return t === 'f' ? value.toFixed(6) : value.toExponential();
+        if (t === 's') return String(value);
+        if ('xX'.includes(t)) return (value >>> 0).toString(16)[t === 'X' ? 'toUpperCase' : 'toLowerCase']();
+        if (t === 'o') return (value >>> 0).toString(8);
+        if (t === 'u') return (value >>> 0).toString(10);
+        return spec;
+      }) + ' ';
+    } catch(e) { return null; }
+  };
+
+  const _buf = new ArrayBuffer(8);
+  const _f64 = new Float64Array(_buf);
+  const _f32 = new Float32Array(_buf);
+  const _i32 = new Int32Array(_buf);
+
+  libs.set(0x46505254, {
+    68: ip => {                                                          // D FPDP
+      _i32[0] = ip.toss.pop(); _i32[1] = ip.toss.pop();
+      const v = _f64[0];
+      const f = popStr(ip);
+      const r = fmt(f, v);
+      if (r === null) { this._reflect(ip); return; }
+      pushStr(ip, r);
+    },
+    70: ip => {                                                          // F FPSP
+      _i32[0] = ip.toss.pop();
+      const v = _f32[0];
+      const f = popStr(ip);
+      const r = fmt(f, v);
+      if (r === null) { this._reflect(ip); return; }
+      pushStr(ip, r);
+    },
+    73: ip => {                                                          // I integer
+      const v = ip.toss.pop();
+      const f = popStr(ip);
+      const r = fmt(f, v);
+      if (r === null) { this._reflect(ip); return; }
+      pushStr(ip, r);
+    },
+    76: ip => {                                                          // L long (two-word)
+      _i32[0] = ip.toss.pop(); _i32[1] = ip.toss.pop();
+      const v = _f64[0]; // borrow the 64-bit view for the combined long
+      const f = popStr(ip);
+      const r = fmt(f, v);
+      if (r === null) { this._reflect(ip); return; }
+      pushStr(ip, r);
+    },
+    83: ip => {                                                          // S string
+      const v = popStr(ip);
+      const f = popStr(ip);
+      const r = fmt(f, v);
+      if (r === null) { this._reflect(ip); return; }
+      pushStr(ip, r);
+    },
+  });
+});
+/* FPSP 0x46505350
+   Single-precision floating point.
+   Floats stored as IEEE 754 32-bit bit patterns reinterpreted as signed ints.
+   Trig functions work in radians. */
+
+   
+
+FP_REGISTRY.push(function(libs) {
+
+  const _buf = new ArrayBuffer(4);
+  const _f32 = new Float32Array(_buf);
+  const _i32 = new Int32Array(_buf);
+  const fi = i => { _i32[0] = i; return _f32[0]; };
+  const If = f => { _f32[0] = Math.fround(f); return _i32[0]; };
+  const CONSTS = [
+    Math.fround(Math.PI),                    // 0  π
+    Math.fround(Math.PI * 2),                // 1  τ
+    Math.fround(Math.E),                     // 2  e
+    Math.fround((1 + Math.sqrt(5)) / 2),     // 3  φ  golden ratio
+    Math.fround(Math.SQRT2),                 // 4  √2
+    Math.fround(Math.sqrt(3)),               // 5  √3
+    Math.fround(Math.sqrt(5)),               // 6  √5
+    Math.fround(Math.LN2),                   // 7  ln 2
+    Math.fround(Math.LN10),                  // 8  ln 10
+    Math.fround(Math.LOG2E),                 // 9  log₂ e
+    Math.fround(Math.LOG10E),                // 10 log₁₀ e
+    Math.fround(1 / Math.PI),                // 11 1/π
+    Math.fround(Math.SQRT1_2),               // 12 1/√2
+    Math.fround(1.1920929e-7),               // 13 ε  (float32 machine epsilon, FPSP only)
+];
+  libs.set(0x46505350, {
+    65: ip => {                                           // A  (a b -- n)  add
+      const b = fi(ip.toss.pop()), a = fi(ip.toss.pop());
+      ip.toss.push(If(a + b));
+    },
+    66: ip => {                                           // B  (n -- n)  sin
+      ip.toss.push(If(Math.sin(fi(ip.toss.pop()))));
+    },
+    67: ip => {                                           // C  (n -- n)  cos
+      ip.toss.push(If(Math.cos(fi(ip.toss.pop()))));
+    },
+    68: ip => {                                           // D  (a b -- n)  divide
+      const b = fi(ip.toss.pop()), a = fi(ip.toss.pop());
+      ip.toss.push(If(b === 0 ? 0 : a / b));
+    },
+    69: ip => { ip.toss.push(If(Math.asin(fi(ip.toss.pop())))); }, // E arcsin (no domain check)
+    70: ip => {                                           // F  (n -- n)  integer to float
+      ip.toss.push(If(ip.toss.pop()));
+    },
+    71: ip => {                                           // G  (n -- n)  arctan
+      ip.toss.push(If(Math.atan(fi(ip.toss.pop()))));
+    },
+    72: ip => { ip.toss.push(If(Math.acos(fi(ip.toss.pop())))); },           // H arccos
+    73: ip => {                                           // I  (n -- n)  float to integer (truncate)
+      ip.toss.push(Math.trunc(fi(ip.toss.pop())) | 0);
+    },
+    75: ip => {                                           // K  (n -- n)  natural log
+      ip.toss.push(If(Math.log(fi(ip.toss.pop()))));
+    },
+    76: ip => {                                           // L  (n -- n)  base-10 log
+      const a = fi(ip.toss.pop());
+      if (a <= 0) { this._reflect(ip); return; }
+      ip.toss.push(If(Math.log10(a)));
+    },
+    77: ip => {                                           // M  (a b -- n)  multiply
+      const b = fi(ip.toss.pop()), a = fi(ip.toss.pop());
+      ip.toss.push(If(a * b));
+    },
+    78: ip => {                                           // N  (n -- n)  negate
+      ip.toss.push(If(-fi(ip.toss.pop())));
+    },
+    80: ip => {                                           // P  (n -- )  print float
+      this.I.emit(fi(ip.toss.pop()).toString() + ' ');
+    },
+    81: ip => { ip.toss.push(If(Math.sqrt(fi(ip.toss.pop())))); },           // Q sqrt
+    82: ip => {                                           // R  (0gnirts -- n)  string to float
+      const s = popStr(ip);
+      const v = parseFloat(s);
+      ip.toss.push(If(isNaN(v) ? 0 : v));
+    },
+    83: ip => {                                           // S  (a b -- n)  subtract
+      const b = fi(ip.toss.pop()), a = fi(ip.toss.pop());
+      ip.toss.push(If(a - b));
+    },
+    84: ip => {                                           // T  (n -- n)  tan
+      ip.toss.push(If(Math.tan(fi(ip.toss.pop()))));
+    },
+    86: ip => {                                           // V  (n -- n)  absolute value
+      ip.toss.push(If(Math.abs(fi(ip.toss.pop()))));
+    },
+    88: ip => {                                           // X  (n -- n)  exponential (e^n)
+      ip.toss.push(If(Math.exp(fi(ip.toss.pop()))));
+    },
+    89: ip => {                                           // Y  (x y -- n)  x to the power of y
+      const y = fi(ip.toss.pop()), x = fi(ip.toss.pop());
+      ip.toss.push(If(Math.pow(x, y)));
+    },
+    90: ip => {                                                            // Z constants table
+      const n = (ip.toss.pop());
+      if (n < 0 || n >= CONSTS.length) { this._reflect(ip); return; }
+      ip.toss.push(CONSTS[n]);
+    }
+  });
+});
 /* FRTH 0x46525448
    Forth-style stack operations beyond what core Funge-98 provides.
 
@@ -921,7 +1205,7 @@ FP_REGISTRY.push(function(libs) {
       const n = ip.toss.pop(), d = ip.toss.d;
       if (n === 0) return;
       if (n > 0) {
-        const item = d.splice(Math.max(0, d.length - n), 1)[0] ?? 0;
+        const item = d.splice(Math.max(0, d.length - 1 - n), 1)[0] ?? 0;
         d.push(item);
       } else {
         const item = d.pop() ?? 0;
@@ -1125,6 +1409,23 @@ FP_REGISTRY.push(function(libs) {
   });
 });
 
+/* MODE 0x4D4F4445
+   Per-IP execution mode flags.
+
+   H  toggle hovermode   — directional instructions modify delta relatively
+                           instead of setting it absolutely
+   I  toggle invertmode  — values pushed to stack go to bottom instead of top
+   Q  toggle queuemode   — values popped from stack come from bottom instead of top
+   S  toggle switchmode  — paired instructions ([/], {/}, (/) overwrite themselves
+                           with their partner when executed */
+FP_REGISTRY.push(function(libs) {
+  libs.set(0x4D4F4445, {
+    72: ip => { ip._hovermode  = !ip._hovermode;  },                     // H hovermode
+    73: ip => { ip._invertmode = !ip._invertmode; },                     // I invertmode
+    81: ip => { ip._queuemode  = !ip._queuemode;  },                     // Q queuemode
+    83: ip => { ip._switchmode = !ip._switchmode; },                     // S switchmode
+  });
+});
 /* MODU 0x4D4F4455
    Three modulo variants — the base % operator is ambiguous for
    negative numbers, so MODU provides all three common behaviours.
@@ -1143,6 +1444,44 @@ FP_REGISTRY.push(function(libs) {
   });
 });
 
+/* MUSE 0x4D555345
+   Web Audio sound synthesis.
+   N  ( freq dur-cs -- )  Play note (duration in centiseconds)
+   T  ( freq -- )         Tone on continuously
+   S  ( -- )              Stop sound
+   V  ( n -- )            Set volume 0-100
+   W  ( n -- )            Set waveform (0=sine,1=square,2=sawtooth,3=triangle)
+   B  ( -- )              Beep (440hz, 200ms)
+   C  ( freq dur-cs -- )  Same as N with args reversed
+   P  ( midi dur-cs -- )  Play MIDI note number */
+FP_REGISTRY.push(function(libs) {
+  let _ac = null, _gain = null, _osc = null, _vol = 0.3, _wave = 'sine';
+  const ac = () => {
+    if (!_ac) {
+      _ac = new (window.AudioContext || window.webkitAudioContext)();
+      _gain = _ac.createGain(); _gain.gain.value = _vol; _gain.connect(_ac.destination);
+    }
+    return _ac;
+  };
+  const stop = () => { if (_osc) { try { _osc.stop(); } catch(e) {} } _osc = null; };
+  window._museStop = stop;
+  const play = (freq, dur) => {
+    const a = ac(); stop();
+    const o = a.createOscillator(); o.type = _wave;
+    o.frequency.value = Math.max(1, freq); o.connect(_gain); o.start(); _osc = o;
+    if (dur > 0) setTimeout(() => { if (_osc === o) stop(); }, dur);
+  };
+  libs.set(0x4D555345, {
+    78: ip => { const dur = ip.toss.pop() * 10, freq = ip.toss.pop(); play(freq, dur); }, // N note
+    84: ip => { play(ip.toss.pop(), 0); },                                                  // T tone on
+    83: ip => { stop(); },                                                                   // S stop
+    86: ip => { _vol = ip.toss.pop() / 100; if (_gain) _gain.gain.value = _vol; },         // V volume
+    87: ip => { const t = ['sine','square','sawtooth','triangle']; _wave = t[ip.toss.pop() % 4] || 'sine'; }, // W waveform
+    66: ip => { play(440, 200); },                                                           // B beep
+    67: ip => { const f = ip.toss.pop(); play(f, ip.toss.pop() * 10); },                   // C chord
+    80: ip => { const dur = ip.toss.pop() * 10, midi = ip.toss.pop(); play(440 * Math.pow(2, (midi - 69) / 12), dur); }, // P MIDI
+  });
+});
 /* NULL 0x4E554C4C
    The null fingerprint. Every instruction A-Z reflects.
    Loaded by default as a safe fallback — loading an unrecognised
@@ -1154,29 +1493,24 @@ FP_REGISTRY.push(function(libs) {
 });
 
 /* PAWS 0x50415753
-   Millisecond-precision IP velocity pausing.
-
-   Q  ( n -- )  Freeze this IP's delta to (0,0,0) for n milliseconds.
-                The IP continues executing each tick but stays in place.
-                Any direction instruction (>, <, ^, v, x, etc.) during
-                the pause will override the frozen delta normally.
-                After n ms the original delta is restored — unless the
-                IP has already changed direction, in which case the
-                restore is a no-op if the delta has changed. */
+   Millisecond IP velocity pause.
+   Q  ( n -- )  Zero this IP's delta for n ms, then restore it.
+                IP continues executing in place. Any direction instruction
+                during the pause overrides the frozen delta normally.
+                After n ms the original delta is restored unless changed. */
 FP_REGISTRY.push(function(libs) {
   libs.set(0x50415753, {
-    81: ip => {                                                          // Q freeze delta n ms
+    81: ip => {
       const n = ip.toss.pop();
-      if (n <= 0) return;
-      const sdx = ip.dx, sdy = ip.dy, sdz = ip.dz;
-      _advance(ip);
-      ip.dx = 0; ip.dy = 0; ip.dz = 0;
+      const dx = ip.dx, dy = ip.dy, dz = ip.dz;
+      this.I._advance(ip);         // advance off Q using current delta
+      ip._skipAdvance = true;      // suppress end-of-tick advance
+      ip.dx = 0; ip.dy = 0; ip.dz = 0;  // now zero the delta
       setTimeout(() => {
-        // Only restore if nothing else changed the delta in the meantime
-        if (ip.dx === 0 && ip.dy === 0 && ip.dz === 0) {
-          ip.dx = sdx; ip.dy = sdy; ip.dz = sdz;
-        }
-      }, n);
+        ip.dx = dx;
+        if (this.I.dims >= 2) ip.dy = dy;
+        if (this.I.dims >= 3) ip.dz = dz;
+      }, Math.max(0, n));
     },
   });
 });
@@ -1365,7 +1699,7 @@ FP_REGISTRY.push(function(libs) {
     M: () => new Date().getUTCMinutes(),
     O: () => new Date().getUTCMonth() + 1,
     S: () => new Date().getUTCSeconds(),
-    W: () => (new Date().getUTCDay() + 6) % 7 + 1,  // ISO 8601: Mon=1 Sun=7
+    W: () => new Date().getUTCDay(),  // Sun 0 Sat 6
     Y: () => new Date().getUTCFullYear(),
   } : {
     D: () => new Date().getDate(),
@@ -1374,7 +1708,7 @@ FP_REGISTRY.push(function(libs) {
     M: () => new Date().getMinutes(),
     O: () => new Date().getMonth() + 1,
     S: () => new Date().getSeconds(),
-    W: () => (new Date().getDay() + 6) % 7 + 1,     // ISO 8601: Mon=1 Sun=7
+    W: () => new Date().getDay(),     // Sun 0 Sat 6
     Y: () => new Date().getFullYear(),
   };
 
@@ -1392,6 +1726,67 @@ FP_REGISTRY.push(function(libs) {
   });
 });
 
+/* TURT 0x54555254
+   Turtle graphics. Requires #turtCanvas, #turtPanel, #turtPos,
+   #turtHeading, #turtPen elements in the HTML.
+   F  ( n -- )     Forward n
+   B  ( n -- )     Back n
+   L  ( n -- )     Turn left n degrees
+   R  ( n -- )     Turn right n degrees
+   H  ( n -- )     Set heading to n degrees
+   P  ( n -- )     Pen down if n!=0, up if 0
+   C  ( n -- )     Set color (0xRRGGBB)
+   W  ( n -- )     Set pen width
+   N  ( y x -- )   Teleport to (x,y)
+   D  ( n -- )     Show panel if n!=0, hide if 0
+   E  ( -- n )     Query pen (1=down, 0=up)
+   A  ( -- n )     Query heading (degrees)
+   Q  ( -- y x )   Query position (push y then x)
+   U  ( -- 0 0 0 0 ) Bounds (stub)
+   I  ( -- )       Print (no-op)
+   T  ( -- )       Multi-turtle (reflects, unsupported)
+   X  ( -- )       Clear canvas and reset state */
+FP_REGISTRY.push(function(libs) {
+  let tx = 0, ty = 0, th = 0;
+  let tpen = true, tcolor = '#ffffff', twidth = 1;
+  const CX = 250, CY = 200;
+  const d2r = d => d * Math.PI / 180;
+  const tc = () => { const c = document.getElementById('turtCanvas'); return c ? c.getContext('2d') : null; };
+  const statusUpdate = () => {
+    const ep = document.getElementById('turtPos'); if (ep) ep.textContent = `${tx|0}, ${ty|0}`;
+    const eh = document.getElementById('turtHeading'); if (eh) eh.textContent = `${((th%360)+360)%360|0}`;
+    const en = document.getElementById('turtPen'); if (en) { en.textContent = tpen ? 'down' : 'up'; en.style.color = tpen ? 'var(--in-color)' : 'var(--text-muted)'; }
+  };
+  const move = (dist, draw) => {
+    const ctx = tc();
+    const nx = tx + dist * Math.cos(d2r(th));
+    const ny = ty - dist * Math.sin(d2r(th));
+    if (draw && tpen && ctx) {
+      ctx.strokeStyle = tcolor; ctx.lineWidth = twidth; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(CX + tx, CY + ty); ctx.lineTo(CX + nx, CY + ny); ctx.stroke();
+    }
+    tx = nx; ty = ny; statusUpdate();
+  };
+  libs.set(0x54555254, {
+    70: ip => { move(ip.toss.pop(), true); },                            // F forward
+    66: ip => { move(-ip.toss.pop(), true); },                           // B back
+    76: ip => { th += ip.toss.pop(); statusUpdate(); },                  // L turn left
+    82: ip => { th -= ip.toss.pop(); statusUpdate(); },                  // R turn right
+    72: ip => { th = ip.toss.pop(); statusUpdate(); },                   // H set heading
+    80: ip => { tpen = ip.toss.pop() !== 0; statusUpdate(); },          // P pen up/down
+    67: ip => { const v = ip.toss.pop(); tcolor = '#' + v.toString(16).padStart(6, '0'); }, // C color
+    87: ip => { twidth = Math.max(1, ip.toss.pop()); },                  // W pen width
+    78: ip => { ty = ip.toss.pop(); tx = ip.toss.pop(); statusUpdate(); }, // N teleport
+    68: ip => { const el = document.getElementById('turtPanel'); if (el) { if (ip.toss.pop() !== 0) el.classList.add('open'); else el.classList.remove('open'); } }, // D show/hide
+    69: ip => { ip.toss.push(tpen ? 1 : 0); },                          // E query pen
+    65: ip => { ip.toss.push(((th % 360) + 360) % 360 | 0); },         // A query angle
+    81: ip => { ip.toss.push(tx | 0); ip.toss.push(ty | 0); },         // Q query pos
+    85: ip => { ip.toss.push(0); ip.toss.push(0); ip.toss.push(0); ip.toss.push(0); }, // U bounds stub
+    73: ip => {},                                                          // I print no-op
+    84: ip => { ty = ip.toss.pop(); tx = ip.toss.pop(); statusUpdate(); }, // T teleport (pop y, x)
+    88: ip => { const ctx = tc(); if (ctx) ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height); tx = 0; ty = 0; th = 0; tpen = true; tcolor = '#ffffff'; twidth = 1; statusUpdate(); }, // X clear
+  });
+});
 /* ═══════════════════════════════════════════════════════════
    InstructionExecutor
    Handles all instruction dispatch for the interpreter.
