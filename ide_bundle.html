@@ -162,6 +162,7 @@ canvas.bpcanvas{display:block;margin:3px 0;border:1px solid var(--border);max-he
 [data-theme="win98"] .rhandle{width:4px;background:#888}
 [data-theme="win98"] .theme-btn{border-radius:0;border-style:outset;border-width:2px;border-color:#dfdfdf}
 [data-theme="win98"] .theme-btn.active{border-style:inset}
+
 /* ── Find/Jump bar ── */
 #findbar{display:none;align-items:center;gap:5px;padding:3px 8px;background:var(--bg2);
   border-bottom:1px solid var(--border);font-size:0.8em;flex-shrink:0;flex-wrap:wrap}
@@ -170,6 +171,7 @@ canvas.bpcanvas{display:block;margin:3px 0;border:1px solid var(--border);max-he
   padding:2px 6px;border-radius:3px;width:90px;font-family:monospace}
 #findbar input[type=text]:focus{outline:1px solid var(--accent)}
 #findMatchCount{color:var(--text-muted);font-size:0.85em;min-width:60px}
+
 /* ── Trace viewer panel ── */
 #traceViewer{display:none;position:fixed;background:var(--bg1);border:1px solid var(--accent);
   border-radius:4px;z-index:7500;box-shadow:0 4px 24px rgba(0,0,0,0.6);
@@ -186,6 +188,7 @@ canvas.bpcanvas{display:block;margin:3px 0;border:1px solid var(--border);max-he
   color:var(--text-dim);white-space:nowrap}
 #traceTable tr:hover td{background:var(--bg2)}
 .trc-pop{color:#f88}.trc-push{color:#8f8}.trc-dir{color:#fa8}.trc-full{color:var(--ref-char);font-style:italic}
+
 /* ── Breakpoint config popup ── */
 #bpConfig{display:none;position:fixed;background:var(--bg2);border:1px solid var(--accent);
   border-radius:4px;padding:12px;z-index:9000;width:310px;box-shadow:0 4px 20px rgba(0,0,0,0.6)}
@@ -198,26 +201,24 @@ canvas.bpcanvas{display:block;margin:3px 0;border:1px solid var(--border);max-he
   padding:2px 4px;border-radius:3px;font-size:0.85em}
 .bpcfg-section{border-top:1px solid var(--border);margin-top:8px;padding-top:5px;
   font-size:0.72em;color:var(--text-muted);margin-bottom:3px}
-/* ── Trace dump modal ── */
 
-/* ── TURT panel ── */
-#turtPanel{display:none;position:fixed;background:var(--bg1);border:1px solid var(--accent);
-  border-radius:4px;z-index:7400;box-shadow:0 4px 24px rgba(0,0,0,0.6);flex-direction:column;
-  top:60px;right:20px;width:520px;max-width:96vw;}
-#turtPanel.open{display:flex}
-#turtHdr{display:flex;align-items:center;gap:6px;padding:6px 10px;
-  background:var(--bg2);border-bottom:1px solid var(--border);cursor:move;flex-shrink:0;user-select:none}
-#turtHdr span{flex:1;font-size:0.85em;font-weight:bold;color:var(--text-dim)}
-#turtCanvas{display:block;background:#000;width:100%;image-rendering:pixelated}
-#turtControls{display:flex;gap:6px;padding:5px 8px;background:var(--bg2);
-  border-top:1px solid var(--border);align-items:center;font-size:0.78em;flex-shrink:0}
-#traceDumpModal{display:none;position:fixed;inset:0;background:rgba(0,0,0,0.6);z-index:10500;
-  align-items:center;justify-content:center}
+/* In-line note boxes */
+#noteModal.open{display:flex}
+.note-color-swatch.active{border-color:var(--text) !important}
+.note-color-swatch:hover{opacity:0.8}
+#ctxmenu{display:none;position:fixed;z-index:9999;background:var(--bg1);border:1px solid var(--border);
+  border-radius:var(--btn-radius,3px);min-width:160px;box-shadow:0 4px 16px rgba(0,0,0,0.4);padding:3px 0;font-size:0.82em}
+[data-theme="win98"] #ctxmenu{border-width:2px;border-style:outset}
+[data-theme="win98"] #ctxmenu hr{border-style:inset;border-width:1px}
+
+/* ── Trace dump modal ── */
+#traceDumpModal{display:none;position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:8000;align-items:center;justify-content:center}
 #traceDumpModal.open{display:flex}
-#traceDumpBox{background:var(--bg2);border:1px solid var(--border);border-radius:4px;
-  padding:14px;width:480px;max-width:92vw;display:flex;flex-direction:column;gap:8px}
-#traceDumpTA{width:100%;height:220px;resize:vertical;background:var(--input-bg);border:1px solid var(--border);
-  color:var(--text);font-family:monospace;font-size:0.78em;padding:6px;border-radius:3px;box-sizing:border-box}
+#traceDumpInner{background:var(--bg1);border:1px solid var(--border);border-radius:4px;
+  padding:14px;width:560px;max-width:96vw;max-height:80vh;display:flex;flex-direction:column;gap:8px}
+#traceDumpTA{flex:1;min-height:200px;background:var(--input-bg);border:1px solid var(--border);
+  color:var(--text);font-family:monospace;font-size:0.78em;padding:6px;resize:vertical}
+
 /* ── Program tab bar ── */
 #programtabbar{display:flex;align-items:stretch;background:var(--bg0);border-bottom:1px solid var(--border);overflow-x:auto;flex-shrink:0;min-height:26px}
 .ptab{display:flex;align-items:center;gap:5px;padding:2px 10px 2px 8px;font-size:0.78em;cursor:pointer;border-right:1px solid var(--border);color:var(--text-muted);white-space:nowrap;user-select:none;min-width:0}
@@ -371,6 +372,7 @@ canvas.bpcanvas{display:block;margin:3px 0;border:1px solid var(--border);max-he
               <button class="small" id="btnBPPaste" title="Paste text as blueprint">📝</button>
               <button class="small" id="btnBPImport" title="Import blueprints">⬇</button>
               <button class="small" id="btnBPExport" title="Export blueprints">⬆</button>
+              <button class="small" title="Close panel" onclick="togglePanel('bp')">✕</button>
               <input id="bpFileInput" type="file" accept=".json" style="display:none"/>
             </span>
           </div>
@@ -380,21 +382,27 @@ canvas.bpcanvas{display:block;margin:3px 0;border:1px solid var(--border);max-he
       <div class="rpanelwrap" id="wrap-ascii">
         <div class="rhandle" id="handle-ascii"></div>
         <div class="rpanel closed" id="panel-ascii" style="width:270px">
-          <div class="phdr">📊 ASCII Chart</div>
+          <div class="phdr">📊 ASCII Chart
+          <button class="small" title="Close panel" onclick="togglePanel('ascii')">✕</button>
+          </div>
           <div id="asciicontent"></div>
         </div>
       </div>
       <div class="rpanelwrap" id="wrap-ref">
         <div class="rhandle" id="handle-ref"></div>
         <div class="rpanel closed" id="panel-ref" style="width:250px">
-          <div class="phdr">📖 Quick Ref</div>
+          <div class="phdr">📖 Quick Ref
+          <button class="small" title="Close panel" onclick="togglePanel('ref')">✕</button>
+          </div>
           <div id="refcontent"></div>
         </div>
       </div>
       <div class="rpanelwrap" id="wrap-opts">
         <div class="rhandle" id="handle-opts"></div>
         <div class="rpanel closed" id="panel-opts" style="width:230px">
-          <div class="phdr">⚙ Options</div>
+          <div class="phdr">⚙ Options
+          <button class="small" title="Close panel" onclick="togglePanel('opts')">✕</button>
+          </div>
           <div id="optscontent">
             <div class="ref-section">
               <div class="ref-title">Fungeoid</div>
@@ -437,9 +445,16 @@ canvas.bpcanvas{display:block;margin:3px 0;border:1px solid var(--border);max-he
                 <input type="checkbox" id="chkAutoSwitchChars" style="cursor:pointer;accent-color:var(--accent)" checked/>
                 <span class="opt-label" style="min-width:unset">Auto-switch direction chars</span>
               </label>
-              <div class="opt-note">In XZ or YZ view, remaps direction characters (<b>&gt; &lt; v ^ h l</b>) to show where they visually point on the current plane. Display only — underlying data is unchanged.</div>
+            <div class="opt-note">In XZ or YZ view, remaps direction characters (<b>&gt; &lt; v ^ h l</b>) to show where they visually point on the current plane. Display only — underlying data is unchanged.</div>
             </div>
             <div class="ref-section">
+             <div class="ref-title">Input</div>
+            <label class="opt-row" style="cursor:pointer;gap:8px">
+              <input type="checkbox" id="chkPointerLock" style="cursor:pointer;accent-color:var(--accent)"/>
+              <span class="opt-label" style="min-width:unset">🎮 Pointer lock cursor</span>
+            </label>
+            <div class="opt-note">Captures the mouse to the canvas and draws a custom crosshair. Changes appearance based on edit/run mode. Click canvas to lock, Ctrl+Escape to release.</div>
+            </div>
               <div class="ref-title">UI Scale</div>
               <div class="opt-row">
                 <span class="opt-label">Scale</span>
@@ -482,7 +497,6 @@ canvas.bpcanvas{display:block;margin:3px 0;border:1px solid var(--border);max-he
         <div class="vtab"      id="tab-opts"  onclick="togglePanel('opts')"> <span>⚙ Options</span></div>
       </div>
     </div>
-  </div>
 
   <div id="bottom">
     <div id="bottomhandle"></div>
@@ -522,6 +536,29 @@ canvas.bpcanvas{display:block;margin:3px 0;border:1px solid var(--border);max-he
     </div>
   </div>
 </div>
+
+<div id="noteModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:9000;align-items:center;justify-content:center">
+  <div style="background:var(--bg1);border:1px solid var(--border);border-radius:var(--btn-radius,3px);padding:14px;width:300px;display:flex;flex-direction:column;gap:8px">
+    <div style="font-size:0.82em;font-weight:bold;color:var(--text-dim)">Cell Note</div>
+    <textarea id="noteTA" rows="4" placeholder="Note…" style="background:var(--input-bg);border:1px solid var(--border);color:var(--text);font-family:inherit;font-size:0.82em;padding:4px 6px;border-radius:3px;resize:vertical"></textarea>
+    <div style="display:flex;gap:5px;flex-wrap:wrap">
+      <div class="note-color-swatch" data-color="#f0c040" title="Note"       style="width:18px;height:18px;border-radius:3px;background:#f0c040;cursor:pointer;border:2px solid transparent"></div>
+      <div class="note-color-swatch" data-color="#f08030" title="Warning"    style="width:18px;height:18px;border-radius:3px;background:#f08030;cursor:pointer;border:2px solid transparent"></div>
+      <div class="note-color-swatch" data-color="#e04040" title="Bug"        style="width:18px;height:18px;border-radius:3px;background:#e04040;cursor:pointer;border:2px solid transparent"></div>
+      <div class="note-color-swatch" data-color="#44cc88" title="Entry"      style="width:18px;height:18px;border-radius:3px;background:#44cc88;cursor:pointer;border:2px solid transparent"></div>
+      <div class="note-color-swatch" data-color="#4488ff" title="Data"       style="width:18px;height:18px;border-radius:3px;background:#4488ff;cursor:pointer;border:2px solid transparent"></div>
+      <div class="note-color-swatch" data-color="#aa66ff" title="Fingerprint" style="width:18px;height:18px;border-radius:3px;background:#aa66ff;cursor:pointer;border:2px solid transparent"></div>
+      <div class="note-color-swatch" data-color="#33cccc" title="Todo"       style="width:18px;height:18px;border-radius:3px;background:#33cccc;cursor:pointer;border:2px solid transparent"></div>
+      <div class="note-color-swatch" data-color="#888899" title="Dead"       style="width:18px;height:18px;border-radius:3px;background:#888899;cursor:pointer;border:2px solid transparent"></div>
+    </div>
+    <div style="display:flex;gap:6px;justify-content:flex-end">
+      <button id="btnNoteDelete" class="small danger">Delete</button>
+      <button id="btnNoteCancel" class="small">Cancel</button>
+      <button id="btnNoteSave" class="small">Save</button>
+    </div>
+  </div>
+</div>
+
 <div id="bpPopup">
   <div id="bpPopupTitle"></div>
   <textarea id="bpPopupDesc" placeholder="Description (optional)…"></textarea>
@@ -603,29 +640,91 @@ canvas.bpcanvas{display:block;margin:3px 0;border:1px solid var(--border);max-he
     <span style="color:var(--text-muted)">pen: <span id="turtPen">down</span></span>
   </div>
 </div>
+
+<div id="ctxmenu" class="ctxmenu"></div>
+
 <script>
 'use strict';
 /* ═══════════════════════════════════════════════════════════
-   FUNGE SPACE
+   FUNGE SPACE  (funge-space.js)
+   ═══════════════════════════════════════════════════════════
+
+   This file defines the three core data structures used by the
+   interpreter. Nothing here does any execution — it is purely
+   state and storage.
+
+   Classes (in dependency order):
+     FungeSpace  — the infinite integer grid that IS the program
+     Stack       — a single Funge stack (TOSS or one SOSS entry)
+     IP          — one Instruction Pointer and all its state
+
    ═══════════════════════════════════════════════════════════ */
+
+/* ───────────────────────────────────────────────────────────
+   FungeSpace
+   ───────────────────────────────────────────────────────────
+
+   Funge-space is an unbounded N-dimensional grid of integers.
+   Every cell not explicitly written has the value 32 (ASCII
+   space), which the spec calls the "ground state."
+
+   STORAGE — sparse Map
+   ────────────────────
+   Only non-space cells are stored. Keys are "x|y" (for z=0)
+   or "x|y|z"; values are integers. This gives:
+     • Unbounded space in any direction including negative
+     • O(1) per-cell get/set
+     • Compact memory — typical programs are mostly empty
+
+   Coordinates are coerced to integers (x|0) on write so
+   floating-point keys never silently accumulate.
+
+   BOUNDS CACHE  (_b)
+   ──────────────────
+   The interpreter needs the bounding box on every single step
+   (for wrapping and the y instruction). An O(n) scan on every
+   tick would be too slow, so we cache it in _b:
+     • set() with a non-space value expands _b if needed  O(1)
+     • set() with space (erase): only invalidates _b if the
+       deleted cell was on a boundary — interior erases cannot
+       shrink the bounding box
+     • If _b is null, getBounds() does a full O(n) rebuild
+   ─────────────────────────────────────────────────────────── */
 class FungeSpace{
-  constructor(){this.data=new Map();this._b=null;}
+  constructor(){
+    this.data=new Map(); // non-space cells: "x|y[|z]" → integer
+    this._b=null;        // cached bounding box, or null if stale
+  }
+
+  // Map key. Omits z component when z=0 to keep 2D programs compact.
   _k(x,y,z){return z===0?`${x|0}|${y|0}`:`${x|0}|${y|0}|${z|0}`}
+
+  // Read a cell. Returns 32 (space) for any unwritten cell.
   get(x,y,z){return this.data.get(this._k(x,y,z))??32}
+
+  // Write a cell. Writing 32 (space) deletes the entry, maintaining
+  // the invariant that only non-space cells are stored.
   set(x,y,z,v){
     v=v|0;const k=this._k(x,y,z);
     if(v===32){
       if(!this.data.has(k))return;
       this.data.delete(k);
-      // Only rescan if this cell was on a boundary edge
+      // Invalidate bounds cache only if the erased cell was on a boundary.
+      // Interior erases cannot shrink the bounding box.
       if(this._b){const b=this._b;if(x===b.x0||x===b.x1||y===b.y0||y===b.y1||z===b.z0||z===b.z1)this._b=null;}
     }else{
       this.data.set(k,v);
-      // Expand bounds if needed — no rescan necessary
-      if(!this._b){/* will be computed on next getBounds */}
+      // Expand cached bounds if needed — never needs a full rescan.
+      // If _b is null (stale after a boundary erase) leave it null;
+      // getBounds() will rebuild on next call.
+      if(!this._b){/* stale — will rebuild on next getBounds() */}
       else{const b=this._b;if(x<b.x0)b.x0=x;if(x>b.x1)b.x1=x;if(y<b.y0)b.y0=y;if(y>b.y1)b.y1=y;if(z<b.z0)b.z0=z;if(z>b.z1)b.z1=z;}
     }
   }
+
+  // Return {x0,x1,y0,y1,z0,z1} — the inclusive bounding box of all
+  // non-space cells. Uses cache when valid; O(n) rebuild otherwise.
+  // Empty space returns a degenerate box at the origin.
   getBounds(){
     if(this._b)return this._b;
     if(!this.data.size)return{x0:0,x1:0,y0:0,y1:0,z0:0,z1:0};
@@ -633,59 +732,239 @@ class FungeSpace{
     for(const k of this.data.keys()){const p=k.split('|').map(Number);const x=p[0],y=p[1],z=p[2]??0;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;if(z<z0)z0=z;if(z>z1)z1=z;}
     return this._b={x0,x1,y0,y1,z0,z1};
   }
+
+  // Load a program from a string.
+  // In 3D mode, form-feed (\f) separates z-planes. In 2D/1D mode,
+  // form-feeds are stripped. Trailing \r is stripped (Windows endings).
+  // Spaces and tabs are not stored — they are the ground state.
   load(src,dims=3){
     this.data.clear();this._b=null;
     const levels=dims>=3?src.split('\f'):[src.replace(/\f/g,'')];
     levels.forEach((lvl,z)=>{lvl.split('\n').map(l=>l.endsWith('\r')?l.slice(0,-1):l).forEach((line,y)=>{for(let x=0;x<line.length;x++){const c=line.charCodeAt(x);if(c!==32&&c!==9)this.data.set(this._k(x,y,z),c);}});});
-    // Build cache once after load
-    this.getBounds();
+    this.getBounds(); // pre-build bounds cache after load
   }
+
+  // Deep copy — bounds cache is copied too so the clone doesn't rescan.
   clone(){const f=new FungeSpace();f.data=new Map(this.data);f._b=this._b?{...this._b}:null;return f}
+
+  // Export as .b98 text. Non-printable cells become spaces (can't be
+  // represented in plain text). Z-planes separated by form-feed.
   exportB98(){
     if(!this.data.size)return'';
     const b=this.getBounds();const levels=[];
     for(let z=b.z0;z<=b.z1;z++){const rows=[];for(let y=b.y0;y<=b.y1;y++){let row='';for(let x=b.x0;x<=b.x1;x++){const c=this.get(x,y,z);row+=c>=32&&c<127?String.fromCharCode(c):' ';}rows.push(row.trimEnd());}levels.push(rows.join('\n'));}
     return levels.join('\f');
   }
+
+  // Export as JSON — preserves all cell values including non-printable
+  // ones that .b98 export would lose.
   exportJSON(){
-    const entries=[];for(const[k,v]of this.data){const[x,y,z]=k.split('|').map(Number);entries.push({x,y,z,v,ch:v>=32&&v<127?String.fromCharCode(v):null});}
+    const entries=[];
+    for(const[k,v]of this.data){
+      const p=k.split('|');
+      const x=Number(p[0]),y=Number(p[1]??0),z=Number(p[2]??0);
+      const e={x,v,ch:v>=32&&v<127?String.fromCharCode(v):null};
+      if(y!==0)e.y=y;
+      if(z!==0)e.z=z;
+      entries.push(e);
+    }
     return JSON.stringify({format:'trefunge98',cells:entries},null,2);
   }
 }
+/* ───────────────────────────────────────────────────────────
+   Stack
+   ───────────────────────────────────────────────────────────
+
+   A single Funge stack. Each IP has one active stack (TOSS —
+   Top Of Stack Stack) and zero or more saved stacks pushed by
+   the { instruction (SOSS entries, restored by }).
+
+   Storage: plain JS array (this.d), top-of-stack at the END.
+   pop() returns 0 on underflow — the spec requires this.
+
+   MODE fingerprint hooks
+   ──────────────────────
+   Two per-IP mode flags alter stack behaviour:
+     _invertmode  push goes to the BOTTOM (unshift instead of push)
+     _queuemode   pop comes from the BOTTOM (shift instead of pop)
+
+   These are checked via this._ip which is set to the owning IP
+   when the stack is first created (in IP constructor). Optional
+   chaining (?.) means cloned stacks without an IP link behave
+   normally — safe for SOSS entries.
+
+   Trace recorder (_rec)
+   ─────────────────────
+   When tracing is active, the interpreter sets _rec to an object
+   {popped:[], pushed:[]} before executing each instruction. push()
+   and pop() append to _rec while it is set, giving the trace system
+   a per-instruction stack diff without needing full snapshots.
+   _rec is cleared (set to null) after each instruction.
+   ─────────────────────────────────────────────────────────── */
 class Stack{
-  constructor(){this.d=[];this._rec=null;}
-  push(v){v=v|0;this.d.push(v);if(this._rec)this._rec.pushed.push(v);}
-  pop(){const v=this.d.length?this.d.pop():0;if(this._rec)this._rec.popped.push(v);return v;}
+  constructor(){
+    this.d=[];      // raw array, bottom at index 0, top at end
+    this._rec=null; // trace recorder; set by interpreter during traced instructions
+  }
+
+  push(v){
+    if(this._rec)this._rec.pushed.push(v);
+    if(this._ip?._invertmode) this.d.unshift(v); // MODE invertmode: push to bottom
+    else this.d.push(v);
+  }
+
+  pop(){
+    let v;
+    if(this._ip?._queuemode) v=this.d.length?this.d.shift():0; // MODE queuemode: pop from bottom
+    else v=this.d.length?this.d.pop():0; // spec: underflow yields 0
+    if(this._rec)this._rec.popped.push(v);
+    return v;
+  }
+
   get len(){return this.d.length}
+
+  // Shallow copy — _ip is NOT copied. The clone is an independent
+  // stack used for SOSS entries and fork().
   clone(){const s=new Stack();s.d=[...this.d];return s}
+
+  // Used by popStr (fingerprints.js) to locate the null terminator.
   lastIndexOf(v){return this.d.lastIndexOf(v);}
 }
-let _uid=0;
+
+/* ───────────────────────────────────────────────────────────
+   IP  (Instruction Pointer)
+   ───────────────────────────────────────────────────────────
+
+   One IP = one concurrent thread of execution. Multiple IPs
+   can run simultaneously, created by the 't' instruction.
+
+   POSITION AND MOVEMENT
+   ─────────────────────
+   x, y, z    current cell coordinates
+   dx, dy, dz delta (direction vector). Normally a cardinal unit
+              vector, but 'x' can set any arbitrary value.
+              Default (1,0,0) = east = rightward.
+
+   STACK SYSTEM
+   ────────────
+   Funge-98 uses a stack-of-stacks:
+     toss        the currently active stack (Top Of Stack Stack)
+     soss        array of saved stacks; bottom at index 0
+     sx, sy, sz  storage offset — added to all g/p coordinates
+
+   '{' pushes toss onto soss and creates a new empty toss.
+   '}' restores the previous toss from soss.
+
+   FINGERPRINT SYSTEM
+   ──────────────────
+   Each letter A–Z can be "loaded" with a handler from a
+   fingerprint. Multiple fingerprints can load the same letter;
+   they stack, and unloading pops the top handler.
+
+     fp        Map: charCode → handler array (oldest at index 0)
+     fpCache   Array[26]: the current top handler for each letter,
+               or null if nothing is loaded for that letter.
+
+   fpCache is the fast path: run() checks fpCache[code-65] with
+   a single array lookup. '(' and ')' keep cache in sync with fp.
+
+   When 't' forks an IP, the child gets a deep copy of fp and
+   fpCache so it inherits all loaded fingerprints independently.
+
+   MODE FLAGS  (set by the MODE fingerprint)
+   ──────────────────────────────────────────
+   _hovermode   direction instructions ADD to delta instead of
+                setting it absolutely (relative turning)
+   _invertmode  push goes to the bottom of the stack (Stack hook)
+   _queuemode   pop comes from the bottom of the stack (Stack hook)
+   _switchmode  '['/']', '{'/'}', '('/')' overwrite themselves
+                with their partner instruction when executed
+
+   IIPC / DORMANCY
+   ────────────────
+   parent    id of the IP that forked this one (-1 = root IP)
+   dormant   if true, IP is suspended (IIPC D instruction) and
+             skips execution each tick until woken
+   _wakeup   flag set by another IP (IIPC P or G) to wake this
+             IP on the next tick; avoids phase-ordering issues
+             where the waking IP executes before the sleeping one
+
+   TRACING
+   ───────
+   tracing    if true, this IP writes a trace entry every tick
+   traceLog   ring buffer capped at 10000 entries
+   ─────────────────────────────────────────────────────────── */
+let _uid=0; // monotonically increasing IP id; reset to 0 by Interpreter.init()
 class IP{
   constructor(){
-    this.id=_uid++;this.x=0;this.y=0;this.z=0;this.dx=1;this.dy=0;this.dz=0;
-    this.toss=new Stack();this.soss=[];this.sx=0;this.sy=0;this.sz=0;
-    this.stringMode=false;this.alive=true;this._fork=null;
-    this.rotAxis={x:0,y:0,z:1}; // rotation axis for [ and ]
-    this.hue=Math.floor(Math.random()*360);this.color=`hsl(${this.hue},80%,68%)`;
-    this.fp=new Map();          // per-IP fingerprint handler stacks
-    this.fpCache=new Array(26).fill(null); // A-Z fast cache: current top handler or null
-    this.tracing=false;         // per-IP trace enabled
-    this.traceLog=[];           // ring buffer of trace entries
-    this.parent = -1            // for setting up IIPC fingerprint
-    this.dormant = false        // ditto
+    // Identity
+    this.id=_uid++;
+
+    // Position and direction
+    this.x=0;this.y=0;this.z=0;
+    this.dx=1;this.dy=0;this.dz=0; // default: moving east
+
+    // Stack system
+    this.toss=new Stack();  // active stack
+    this.soss=[];           // saved stacks (bottom of stack-stack at index 0)
+    this.sx=0;this.sy=0;this.sz=0; // storage offset for g/p
+
+    // Execution state
+    this.stringMode=false;  // true while inside "..." — chars pushed not executed
+    this.alive=true;        // set false by @ or q; IP removed at end of tick
+    this._fork=null;        // set to new child IP by 't'; collected end of tick
+
+    // 3D rotation axis for [ and ] (default z-axis = standard 2D left/right turn)
+    this.rotAxis={x:0,y:0,z:1};
+
+    // Visual identity used by the IDE renderer
+    this.hue=Math.floor(Math.random()*360);
+    this.color=`hsl(${this.hue},80%,68%)`;
+
+    // Fingerprint handler stacks (per-IP, not shared)
+    this.fp=new Map();                     // charCode → stack of handlers
+    this.fpCache=new Array(26).fill(null); // fast path: A-Z current handler or null
+
+    // Tracing
+    this.tracing=false;
+    this.traceLog=[];
+
+    // IIPC inter-IP communication
+    this.parent=-1;       // id of parent IP (-1 = no parent, this is root)
+    this.dormant=false;   // suspended by IIPC D; woken by P or G from another IP
+
+    // MODE fingerprint flags
+    this._hovermode =false; // H: direction instructions modify delta relatively
+    this._invertmode=false; // I: push goes to bottom of stack (see Stack.push)
+    this._queuemode =false; // Q: pop comes from bottom of stack (see Stack.pop)
+    this._switchmode=false; // S: paired bracket instructions swap themselves on execute
+
+    // Link toss to this IP so Stack.push/pop can read mode flags
+    this.toss._ip=this;
   }
+
+  // Create a child IP for the 't' (split/fork) instruction.
+  //
+  // Child starts at the same position as the parent but moves in the
+  // OPPOSITE direction (reversed delta). It inherits a full copy of
+  // the parent's stacks, storage offset, fingerprints, rotation axis,
+  // and trace state.
+  //
+  // Child does NOT inherit: dormancy, _wakeup, _fork, _skipAdvance —
+  // those are transient per-tick state that belongs only to the parent.
   fork(){
     const c=new IP();
-    c.parent = this.id;
+    c.parent=this.id;
     c.x=this.x;c.y=this.y;c.z=this.z;
-    c.dx=-this.dx;c.dy=-this.dy;c.dz=-this.dz;
-    c.toss=this.toss.clone();c.soss=this.soss.map(s=>s.clone());
+    c.dx=-this.dx;c.dy=-this.dy;c.dz=-this.dz; // reversed delta
+    c.toss=this.toss.clone();
+    c.soss=this.soss.map(s=>s.clone());
     c.sx=this.sx;c.sy=this.sy;c.sz=this.sz;
-    // Deep-copy per-IP fingerprint stacks and cache
+    // Deep-copy fingerprint stacks so child can load/unload independently
     this.fp.forEach((stk,k)=>c.fp.set(k,[...stk]));
     c.fpCache=this.fpCache.slice();
-    c.rotAxis={...this.rotAxis}; // child inherits rotation axis
+    c.rotAxis={...this.rotAxis};
+    // Copy 3D orientation vectors if present (used by 3DSP or similar)
     if(this._fwd){c._fwd={...this._fwd};c._up={...this._up};c._right={...this._right};}
     c.tracing=this.tracing;
     return c;
@@ -1737,14 +2016,13 @@ FP_REGISTRY.push(function(libs) {
    P  ( n -- )     Pen down if n!=0, up if 0
    C  ( n -- )     Set color (0xRRGGBB)
    W  ( n -- )     Set pen width
-   N  ( y x -- )   Teleport to (x,y)
+   T  ( y x -- )   Teleport to (x,y)
    D  ( n -- )     Show panel if n!=0, hide if 0
    E  ( -- n )     Query pen (1=down, 0=up)
    A  ( -- n )     Query heading (degrees)
    Q  ( -- y x )   Query position (push y then x)
    U  ( -- 0 0 0 0 ) Bounds (stub)
    I  ( -- )       Print (no-op)
-   T  ( -- )       Multi-turtle (reflects, unsupported)
    X  ( -- )       Clear canvas and reset state */
 FP_REGISTRY.push(function(libs) {
   let tx = 0, ty = 0, th = 0;
@@ -1788,18 +2066,42 @@ FP_REGISTRY.push(function(libs) {
   });
 });
 /* ═══════════════════════════════════════════════════════════
-   InstructionExecutor
+   InstructionExecutor  (interpreter.js — top half)
+   ═══════════════════════════════════════════════════════════
+
    Handles all instruction dispatch for the interpreter.
+   Created once per Interpreter; shared across all IPs.
+   IP state is passed in per call — the executor is stateless.
 
-   Design: two-tier dispatch.
-     1. Hot-path LUT (lut[charCode]) — covers the ~20 most common instructions
-        (digits, arithmetic, basic stack ops, I/O). Avoids switch overhead on
-        the inner loop's fast path.
-     2. run(code, ip) switch — handles everything else, including control flow,
-        fingerprints, string mode, and complex instructions.
+   DISPATCH DESIGN — two tiers
+   ────────────────────────────
+   1. Hot-path LUT (lut[charCode])
+      256-slot array indexed directly by character code.
+      Contains the ~30 most frequently executed instructions:
+      digits, hex literals, arithmetic, stack ops, I/O, and
+      basic movement. A LUT hit avoids all switch overhead.
+      null = not in LUT, fall through to the switch below.
 
-   The executor is created once per Interpreter instance and shared across
-   all IPs. IP state is passed in per call — the executor itself is stateless.
+   2. run(code, ip) switch
+      Handles everything else: control flow, string mode,
+      block operations, fingerprint load/unload, concurrency,
+      and any instruction too complex for a one-liner.
+
+   3. A–Z fingerprint fast path (inside run, before the switch)
+      ip.fpCache[code-65] is checked first; if a handler is
+      loaded it is called directly without touching the switch.
+
+   HELPER METHODS
+   ──────────────
+   _reflect(ip)      reverse delta — the Funge "error" signal.
+                     Used when an instruction can't execute
+                     (unknown opcode, missing fingerprint, etc.)
+   _stepRaw(ip)      one literal cell step + wrap, NO space/;
+                     skipping. Used by #, j, ', s.
+   _findNextOp(ip)   scan forward skipping spaces and ; blocks
+                     to locate the instruction that k will run.
+   _popCoords(ip)    pop 1/2/3 stack values as a coordinate,
+                     respecting current dims.
    ═══════════════════════════════════════════════════════════ */
 class InstructionExecutor{
   constructor(interp){
@@ -1809,34 +2111,46 @@ class InstructionExecutor{
     this.libs=this._buildLibs();
 
     // ── Hot-path lookup table ─────────────────────────────────
-    // 256 slots indexed by char code. null = fall through to run() switch.
-    // Only instructions that are extremely common AND have no side-effects
-    // beyond stack/output belong here.
+    // 256 slots indexed by char code. null = not handled here,
+    // fall through to the run() switch for that instruction.
+    // Only pure stack/arithmetic/output/movement ops belong here
+    // — anything that touches ip.stringMode, ip.alive, or needs
+    // multi-line logic lives in the switch instead.
     const lut=this.lut=new Array(256).fill(null);
 
-    // 0–9: push digit value
+    // 0–9: push digit value (char '0'=48 → value 0, etc.)
     for(let c=48;c<=57;c++){const v=c-48;lut[c]=ip=>ip.toss.push(v);}
-    // a–f: push hex value 10–15
+    // a–f: push hex value 10–15 (Funge-98 hex extension)
     for(let c=97;c<=102;c++){const v=c-87;lut[c]=ip=>ip.toss.push(v);}
 
-    // Stack ops: $ : \ n
-    lut[36]=ip=>ip.toss.pop();                                              // $ discard
-    lut[58]=ip=>{const s=ip.toss,v=s.pop();s.push(v);s.push(v)};           // : dup
-    lut[92]=ip=>{const s=ip.toss,b=s.pop(),a=s.pop();s.push(b);s.push(a)}; // \ swap
-    lut[110]=ip=>{ip.toss.d.length=0};                                      // n clear
+    // Stack ops
+    lut[36]=ip=>ip.toss.pop();                                              // $  discard top
+    lut[58]=ip=>{const s=ip.toss,v=s.pop();s.push(v);s.push(v)};           // :  duplicate top
+    lut[92]=ip=>{const s=ip.toss,b=s.pop(),a=s.pop();s.push(b);s.push(a)}; // \  swap top two
+    lut[110]=ip=>{ip.toss.d.length=0};                                      // n  clear stack
 
-    // Arithmetic: + - * / % ` !
-    lut[43]=ip=>{const s=ip.toss,b=s.pop(),a=s.pop();s.push(a+b)};
-    lut[45]=ip=>{const s=ip.toss,b=s.pop(),a=s.pop();s.push(a-b)};
-    lut[42]=ip=>{const s=ip.toss,b=s.pop(),a=s.pop();s.push(a*b)};
-    lut[47]=ip=>{const s=ip.toss,b=s.pop(),a=s.pop();s.push(b===0?0:Math.trunc(a/b))};
-    lut[37]=ip=>{const s=ip.toss,b=s.pop(),a=s.pop();s.push(b===0?0:a%b)};
-    lut[96]=ip=>{const s=ip.toss,b=s.pop(),a=s.pop();s.push(a>b?1:0)};     // ` greater-than
-    lut[33]=ip=>{const s=ip.toss;s.push(s.pop()===0?1:0)};                 // ! logical NOT
+    // Arithmetic — all pop b (top), pop a, push result
+    lut[43]=ip=>{const s=ip.toss,b=s.pop(),a=s.pop();s.push(a+b)};         // +
+    lut[45]=ip=>{const s=ip.toss,b=s.pop(),a=s.pop();s.push(a-b)};         // -
+    lut[42]=ip=>{const s=ip.toss,b=s.pop(),a=s.pop();s.push(a*b)};         // *
+    lut[47]=ip=>{const s=ip.toss,b=s.pop(),a=s.pop();s.push(b===0?0:Math.trunc(a/b))}; // /  (0 on div-by-zero)
+    lut[37]=ip=>{const s=ip.toss,b=s.pop(),a=s.pop();s.push(b===0?0:a%b)}; // %  (0 on div-by-zero)
+    lut[96]=ip=>{const s=ip.toss,b=s.pop(),a=s.pop();s.push(a>b?1:0)};     // `  greater-than
+    lut[33]=ip=>{const s=ip.toss;s.push(s.pop()===0?1:0)};                 // !  logical NOT
 
-    // Output: , .
-    lut[44]=ip=>this.I.emit(String.fromCharCode(ip.toss.pop())); // , output as char
-    lut[46]=ip=>this.I.emit(ip.toss.pop().toString(10)+' ');     // . output as integer
+    // Output
+    lut[44]=ip=>this.I.emit(String.fromCharCode(ip.toss.pop())); // ,  output as character
+    lut[46]=ip=>this.I.emit(ip.toss.pop().toString(10)+' ');     // .  output as decimal integer + space
+
+    // Basic movement — all six cardinal directions.
+    // In hovermode (MODE fingerprint H): add to delta rather than set it.
+    // ^/v/h/l also enforce dimensionality — reflect if dims < required.
+    lut[62]=ip=>{if(ip._hovermode)ip.dx+=1;else{ip.dx=1;ip.dy=0;ip.dz=0;}};                                    // >  east   (always valid)
+    lut[60]=ip=>{if(ip._hovermode)ip.dx-=1;else{ip.dx=-1;ip.dy=0;ip.dz=0;}};                                   // <  west   (always valid)
+    lut[118]=ip=>{if(ip._hovermode)ip.dy+=1;else if(this.I.dims>=2){ip.dx=0;ip.dy=1;ip.dz=0;}else this._reflect(ip)};  // v  south  (2D+)
+    lut[94] =ip=>{if(ip._hovermode)ip.dy-=1;else if(this.I.dims>=2){ip.dx=0;ip.dy=-1;ip.dz=0;}else this._reflect(ip)}; // ^  north  (2D+)
+    lut[104]=ip=>{if(ip._hovermode)ip.dz+=1;else if(this.I.dims>=3){ip.dx=0;ip.dy=0;ip.dz=1;}else this._reflect(ip)};  // h  high   (3D only)
+    lut[108]=ip=>{if(ip._hovermode){ip.dz-=1;}else if(this.I.dims>=3){ip.dx=0;ip.dy=0;ip.dz=-1;}else this._reflect(ip)};// l  low    (3D only)
   }
   // Reverse the IP's delta — used when an instruction can't execute
   // (unrecognised opcode, fingerprint not loaded, invalid operand, etc.)
@@ -1925,11 +2239,7 @@ class InstructionExecutor{
       // (stack/arith/IO now handled by LUT — only complex instructions remain)
       case 126:{const c=I.readChar();if(c===null)this._reflect(ip);else t.push(c)}break;
       case 38:{const v=I.readInt();if(v===null)this._reflect(ip);else t.push(v)}break;
-      case 62:ip.dx=1;ip.dy=0;ip.dz=0;break;case 60:ip.dx=-1;ip.dy=0;ip.dz=0;break;
-      case 118:ip.dx=0;ip.dy=1;ip.dz=0;break;case 94:ip.dx=0;ip.dy=-1;ip.dz=0;break;
-      // h/l: only meaningful in 3D — reflect in lower dims
-      case 104:if(I.dims>=3){ip.dx=0;ip.dy=0;ip.dz=1;}else this._reflect(ip);break;
-      case 108:if(I.dims>=3){ip.dx=0;ip.dy=0;ip.dz=-1;}else this._reflect(ip);break;
+      // r- always reflect, z - no-op
       case 114:this._reflect(ip);break;case 122:break;
       // ?: random direction limited to current dims
       case 63:{
@@ -2051,9 +2361,17 @@ class InstructionExecutor{
         ip.toss=ot;
         xfer.forEach(v=>ot.push(v));
       }break;
+      // u: Transfer — move n items between TOSS and SOSS.
+      // n>0: pop n items from SOSS and push onto TOSS.
+      // n<0: pop |n| items from TOSS and push onto SOSS.
+      // Reflect if SOSS is empty.
       case 117:{if(!ip.soss.length){this._reflect(ip);break}const n=ip.toss.pop(),ss=ip.soss[ip.soss.length-1];if(n>0){for(let i=0;i<n;i++)ip.toss.push(ss.len?ss.pop():0)}else if(n<0){for(let i=0;i<-n;i++)ss.push(ip.toss.pop())}}break;
+      // t: fork — create a child IP moving in the opposite direction.
+      // Child is stored in ip._fork and collected at end of tick.
       case 116:ip._fork=ip.fork();break;
+      // @: end this IP's execution thread.
       case 64:ip.alive=false;break;
+      // q: quit — halt the entire interpreter with an exit code.
       case 113:{const rc=t.pop();I.halted=true;I.ips.forEach(p=>p.alive=false);if(I.onHalt)I.onHalt(rc)}break;
       // y: system info — dims-aware, correct stack reporting
       case 121:{
@@ -2099,8 +2417,20 @@ class InstructionExecutor{
           for(let i=sys.length-1;i>=0;i--) t.push(sys[i]);
         }
       }break;
+      // ( Load fingerprint
+      // Pop n, then pop n bytes to build a fingerprint id (big-endian).
+      // Look up the id in this.libs (built from FP_REGISTRY at startup).
+      // For each letter A-Z the fingerprint defines, push its handler onto
+      // the per-IP stack ip.fp[letter] and update ip.fpCache for O(1) dispatch.
+      // Push the fingerprint id and 1 (success) onto the stack.
+      // Reflect if the fingerprint is not found.
       case 40:{const n=t.pop();let id=0;for(let i=0;i<n;i++)id=(id*256+t.pop())|0;const lib=this.libs.get(id);if(!lib){this._reflect(ip);break}for(let c=65;c<=90;c++)if(lib[c]){if(!ip.fp.has(c))ip.fp.set(c,[]);ip.fp.get(c).push(lib[c]);ip.fpCache[c-65]=lib[c];}t.push(id);t.push(1)}break;
+      // ) Unload fingerprint
+      // Same id-building protocol as (. Pop each letter's handler stack
+      // and restore the previous handler in fpCache (or null if stack empties).
+      // Reflect if the fingerprint is not found.
       case 41:{const n=t.pop();let id=0;for(let i=0;i<n;i++)id=(id*256+t.pop())|0;const lib=this.libs.get(id);if(!lib){this._reflect(ip);break}for(let c=65;c<=90;c++){const s=ip.fp.get(c);if(s&&s.length&&lib[c]){s.pop();ip.fpCache[c-65]=s.length?s[s.length-1]:null;}}}break;
+      // = shell execute, i file input, o file output — not implemented
       case 61:case 105:case 111:this._reflect(ip);break;
       case 32:break;
       default:this._reflect(ip);break;
@@ -2108,26 +2438,57 @@ class InstructionExecutor{
   }
 }
 /* ═══════════════════════════════════════════════════════════
-   Interpreter
-   Top-level execution state. Owns funge-space, all IPs, I/O buffers,
-   and the InstructionExecutor. The UI calls step() repeatedly.
+   Interpreter  (interpreter.js — bottom half)
+   ═══════════════════════════════════════════════════════════
 
-   Key fields:
-     space      — FungeSpace holding all cell values
-     ips        — live IPs being executed this tick
-     deadIps    — IPs that have died (for trace/display)
-     tick       — monotonically increasing step counter
-     dims       — 1, 2, or 3 (controls which stack coords g/p/y pop)
-     allowNeg   — whether negative coordinates are permitted
-     inputBuf   — string of pending input characters
-     inputPos   — read cursor into inputBuf
-     heatmap    — visit counts per cell per IP (for hotpath overlay)
-     pgFlash    — short-lived p/g flash events (for put/get overlay)
+   Top-level execution state. Owns funge-space, all live IPs,
+   I/O buffers, and the InstructionExecutor. The UI calls
+   step() once per tick from its run loop.
 
-   Callbacks (set by UI):
-     onHalt(rc) — called when execution ends
-     onOut(s)   — called when output is emitted
-     onBreak(ip,bp) — called when a breakpoint pauses execution
+   KEY FIELDS
+   ──────────
+   space       FungeSpace — the program grid
+   ips         live IPs being executed this tick
+   deadIps     IPs that have died (kept for trace/display)
+   tick        monotonically increasing step counter
+   dims        1, 2, or 3 — controls how many coords g/p/x/y pop
+   allowNeg    whether negative coordinates are valid for g/p
+   inputBuf    pending input characters (string)
+   inputPos    read cursor into inputBuf
+   heatmap     visit counts per cell per IP (for hotpath overlay)
+                 Map: "x|y|z" → Map(ipId → visitCount)
+   pgFlash     short-lived put/get flash events for the overlay
+                 [{x,y,z, type:'p'|'g', ttl:8}]
+
+   CALLBACKS  (set by the UI layer)
+   ─────────────────────────────────
+   onHalt(rc)        called when execution ends (rc = exit code)
+   onOut(s)          called whenever output is emitted
+   onBreak(ip, bp)   called when a breakpoint pauses execution
+
+   step() STRUCTURE
+   ─────────────────
+   Phase 1 — Breakpoint pre-pass
+     Walk all live IPs, check breakpoints BEFORE executing.
+     If any BP fires with act.break=true, pause immediately.
+     Checked before tick++ so displayed tick matches paused state.
+     _skipBpOnce suppresses one pre-pass after a resume to avoid
+     immediately re-triggering the breakpoint we just unpaused from.
+
+   Phase 2 — Execute
+     For each live IP (skipping dormant ones):
+       • Read instruction at current cell
+       • Record visit in heatmap
+       • If tracing: snapshot delta, enable stack recorder
+       • Execute via exec.run() (or push char in string mode)
+       • Apply switchmode cell swap if active
+       • Write trace entry if tracing
+       • Advance IP to next cell (unless _skipAdvance)
+       • Collect any forked child IPs
+
+   Phase 3 — Collect
+     Replace this.ips with the survivors + newly forked IPs.
+     If no IPs remain and halt wasn't triggered, halt with rc=0.
    ═══════════════════════════════════════════════════════════ */
 class Interpreter{
   constructor(){
@@ -2360,6 +2721,14 @@ class Interpreter{
         else{ip.toss.push(c);}
       }else{
         this.exec.run(c,ip);
+      }
+      if(ip._switchmode){
+        // MODE switchmode: when a paired bracket executes, overwrite the cell
+        // it's sitting on with its partner instruction. This creates a toggle
+        // that alternates between the two forms each time it is executed,
+        // letting coincident IPs take different paths on successive passes.
+        const _sp={91:93,93:91,123:125,125:123,40:41,41:40}; // [ ] { } ( )
+        if(_sp[c]!==undefined) this.space.set(ip.x,ip.y,ip.z,_sp[c]);
       }
       // — Trace post —
       if(tracePre){
@@ -2835,11 +3204,14 @@ let _traceViewerIpId=null;
 let findMatches=[],findIdx=0,findChar=null;
 let vx=0,vy=0,vz=0,cursorX=null,cursorY=null,cursorZ=null;
 let selSet=new Set(),blueprints=[];
+let _clipboard = null; // temporary copy/paste slot, not shown in blueprint panel
+let annotations = new Map(); // "x,y,z" → {note, color}
+let _gridFocused = false; // true when canvas has captured keyboard focus
 
 /* ═══════════════════════════════════════════════════════════
    PROGRAM TABS
    Per-tab: editSpace, interp, execMode, appMode, cursor/viewport,
-            selSet, undo, find, breakpoints, trace, I/O
+            selSet, annotations, undo, find, breakpoints, trace, I/O
    Shared: blueprints, cellSize, theme, negSpace, fungeDims
    ═══════════════════════════════════════════════════════════ */
 class Tab{
@@ -2850,6 +3222,7 @@ class Tab{
     this.cursorX=null;this.cursorY=null;this.cursorZ=null;
     this.vx=0;this.vy=0;this.vz=0;
     this.selSet=new Set();
+    this.annotations=new Map();
     this.undoStack=[];this.undoPtr=-1;this._pendingDeltas=null;
     this.findChar=null;this.findMatches=[];this.findIdx=0;
     this.breakpoints=[];this._bpNextId=0;
@@ -2870,6 +3243,7 @@ function _saveTab(i){
   t.cursorX=cursorX;t.cursorY=cursorY;t.cursorZ=cursorZ;
   t.vx=vx;t.vy=vy;t.vz=vz;
   t.selSet=selSet;
+  t.annotations=annotations;
   t.undoStack=undoStack;t.undoPtr=undoPtr;t._pendingDeltas=_pendingDeltas;
   t.findChar=findChar;t.findMatches=findMatches;t.findIdx=findIdx;
   t.breakpoints=breakpoints;t._bpNextId=_bpNextId;
@@ -2884,6 +3258,7 @@ function _loadTab(i){
   cursorX=t.cursorX;cursorY=t.cursorY;cursorZ=t.cursorZ;
   vx=t.vx;vy=t.vy;vz=t.vz;
   selSet=t.selSet;
+  annotations=t.annotations;
   undoStack=t.undoStack;undoPtr=t.undoPtr;_pendingDeltas=t._pendingDeltas;_burstTimer=null;
   findChar=t.findChar;findMatches=t.findMatches;findIdx=t.findIdx;
   breakpoints=t.breakpoints;_bpNextId=t._bpNextId;
@@ -2913,7 +3288,7 @@ function newTab(){
   // Prime globals from new tab
   editSpace=t.editSpace;interp=null;execMode='idle';appMode='edit';
   cursorX=null;cursorY=null;cursorZ=null;vx=0;vy=0;vz=0;
-  selSet=new Set();undoStack=[];undoPtr=-1;_pendingDeltas=null;_burstTimer=null;
+  selSet=new Set();annotations=new Map();undoStack=[];undoPtr=-1;_pendingDeltas=null;_burstTimer=null;
   findChar=null;findMatches=[];findIdx=0;
   breakpoints=[];_bpNextId=0;traceGlobal=false;_lastOutputLen=0;
   document.getElementById('inline').value='';
@@ -2955,11 +3330,14 @@ let showFlowGhost=false;
 let showHotpath=false;
 let hotpathIpColor=false;
 let showPgFlash=true;
-let _hoverCell=null;
+let _hoverCell=null;          // {hx, hy} of the cell currently under the mouse, or null
+let _hoverStart=null;         // timestamp (Date.now()) when hover over an annotated cell began,
+                              // used to delay the note tooltip until 2 seconds of hover
 let fungeDims=3; // 1=Unefunge, 2=Befunge, 3=Trefunge
 let negSpace=false; // allow negative funge-space coordinates in editor
 const panels={bp:{open:true,width:200},ascii:{open:false,width:270},ref:{open:false,width:250},opts:{open:false,width:230}};
 let cellSize=20,uiScale=1.15;
+let pointerLock = false; // whether pointer lock cursor mode is enabled
 let currentThemeKey='ocean';
 let TC={}; // canvas theme colors — set by applyTheme()
 
@@ -3109,6 +3487,8 @@ const STATE = {
   get autoDir(){ return autoDir; }, set autoDir(v){ autoDir=v; },
   get autoDirStringPaused(){ return autoDirStringPaused; }, set autoDirStringPaused(v){ autoDirStringPaused=v; },
   get autoDirSkipNext(){ return autoDirSkipNext; }, set autoDirSkipNext(v){ autoDirSkipNext=v; },
+  get gridFocused(){ return _gridFocused; },
+  set gridFocused(v){ _gridFocused = v; },
 };
 
 
@@ -3183,6 +3563,8 @@ function drawGrid(){
       // Breakpoint marker
       const hasBp=breakpoints.some(bp=>bp.x===x&&bp.y===y&&bp.z===z&&bp.enabled);
       if(hasBp){ctx.fillStyle='rgba(255,60,60,0.85)';ctx.beginPath();ctx.arc(px+sx+5,py+sy+CELL-5,3.5,0,Math.PI*2);ctx.fill();}
+      const hasNote=annotations.has(`${x},${y},${z}`);
+      if(hasNote){const nc=annotations.get(`${x},${y},${z}`).color;ctx.fillStyle=nc;ctx.beginPath();ctx.moveTo(px+sx+CELL-6,py+sy+1);ctx.lineTo(px+sx+CELL-1,py+sy+1);ctx.lineTo(px+sx+CELL-1,py+sy+6);ctx.closePath();ctx.fill();}
       // Current find match indicator
       if(isFindMatch&&findMatches.length>0&&findMatches[findIdx]===`${x},${y},${z}`){
         ctx.strokeStyle='rgba(255,180,0,1)';ctx.lineWidth=2;ctx.strokeRect(px+sx+1,py+sy+1,CELL-2,CELL-2);ctx.lineWidth=1;
@@ -3422,7 +3804,64 @@ function drawGrid(){
     }
   }
 }
+// ── Context menu ─────────────────────────────────────────────────
+const ctxMenu = document.getElementById('ctxmenu');
+let _ctxCell = null; // {x,y,z} of the cell that was right-clicked
 
+function showCtxMenu(e) {
+  const {cx, cy} = canvasCell(e);
+  if (cx === null) return;
+  _ctxCell = {x: cx, y: cy, z: vz};
+  ctxMenu.innerHTML = '<div style="padding:2px 10px;color:var(--text-muted);font-size:0.78em">'+cx+','+cy+','+vz+'</div><hr style="border-color:var(--border);margin:3px 0">';
+  // items  go here
+  ctxMenu.innerHTML = '<div style="padding:2px 10px;color:var(--text-muted);font-size:0.78em">'+cx+','+cy+','+vz+'</div><hr style="border-color:var(--border);margin:3px 0">';
+  ctxItem('Add/Edit Note  Ctrl+M', () => openNoteEditor(_ctxCell.x, _ctxCell.y, _ctxCell.z));
+  ctxItem('Toggle Breakpoint  Ctrl+B', () => toggleBreakpoint(_ctxCell.x, _ctxCell.y, _ctxCell.z));
+  ctxItem('Edit Breakpoint  Ctrl+⇧B', () => {
+    const bp=breakpoints.find(b=>b.x===_ctxCell.x&&b.y===_ctxCell.y&&b.z===_ctxCell.z);
+    if(bp)openBpConfig(bp);
+  });
+  if(selSet.size>1){
+    ctxMenu.appendChild(Object.assign(document.createElement('hr'),{style:'border-color:var(--border);margin:3px 0'}));
+    ctxItem('Copy Selection  Ctrl+C',()=>copySelection());
+    ctxItem('Cut Selection  Ctrl+X',()=>{copySelection();deleteSelection();});
+    ctxItem('Delete Selection  Del',()=>deleteSelection());
+  }
+  if(_clipboard){
+    ctxMenu.appendChild(Object.assign(document.createElement('hr'),{style:'border-color:var(--border);margin:3px 0'}));
+    ctxItem('Paste  Ctrl+V',()=>pasteLastBlueprint());
+  }
+  ctxMenu.style.display = 'block';
+  // keep menu inside window
+  const mw = 160, mh = ctxMenu.offsetHeight;
+  ctxMenu.style.left = Math.min(e.clientX, window.innerWidth  - mw) + 'px';
+  ctxMenu.style.top  = Math.min(e.clientY, window.innerHeight - mh) + 'px';
+  e.preventDefault();
+}
+
+function hideCtxMenu() {
+  ctxMenu.style.display = 'none';
+  _ctxCell = null;
+}
+
+// helper to add an item
+function ctxItem(label, fn, danger=false) {
+  const d = document.createElement('div');
+  d.style.cssText = 'padding:4px 14px;cursor:pointer;color:'+(danger?'var(--danger-text)':'var(--text)')+';white-space:nowrap';
+  d.textContent = label;
+  d.onmouseenter = () => d.style.background = 'var(--btn-hover)';
+  d.onmouseleave = () => d.style.background = '';
+  d.onclick = () => { hideCtxMenu(); fn(); };
+  ctxMenu.appendChild(d);
+}
+
+canvas.addEventListener('contextmenu', showCtxMenu);
+document.addEventListener('mousedown', e => {
+  if (!ctxMenu.contains(e.target)) hideCtxMenu();
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') hideCtxMenu();
+});
 
 /* canvas input */
 let dragAnchor=null;
@@ -3454,9 +3893,46 @@ canvas.addEventListener('dblclick',e=>{
   vy=Math.max(negSpace?-1e9:0,cy-Math.floor(rows/2));
   refresh();
 });
+canvas.addEventListener('click',()=>{
+  _gridFocused=true;canvas.focus();
+  if(document.getElementById('chkPointerLock')?.checked)canvas.requestPointerLock();
+});
+canvas.addEventListener('blur',()=>{_gridFocused=false;});
+// ── Pointer lock + custom cursor ─────────────────────────
+
+document.addEventListener('pointerlockchange', () => {
+  if(document.pointerLockElement === canvas) {
+    canvas.style.cursor = 'none';
+  } else {
+    canvas.style.cursor = '';
+    // reset to center so it doesn't jump on re-lock
+    _plX = canvas.width/2;
+    _plY = canvas.height/2;
+  }
+});
+
+canvas.addEventListener('mousemove', e => {
+  if(document.pointerLockElement === canvas) {
+    _plX = Math.max(0, Math.min(canvas.width,  _plX + e.movementX));
+    _plY = Math.max(0, Math.min(canvas.height, _plY + e.movementY));
+  } else {
+    const r = canvas.getBoundingClientRect();
+    _plX = (e.clientX - r.left) / uiScale;
+    _plY = (e.clientY - r.top)  / uiScale;
+  }
+});
+
 // Tooltip for non-printing characters + flow ghost hover tracking
 const _tt=document.getElementById('celltooltip');
 canvas.addEventListener('mousemove',e=>{
+  if(document.pointerLockElement===canvas){
+    _plX=Math.max(0,Math.min(canvas.width,_plX+e.movementX));
+    _plY=Math.max(0,Math.min(canvas.height,_plY+e.movementY));
+  }else{
+    const r=canvas.getBoundingClientRect();
+    _plX=(e.clientX-r.left)/uiScale;
+    _plY=(e.clientY-r.top)/uiScale;
+  }
   const{cx,cy}=canvasCell(e);
   if(cx==null){_tt.style.display='none';if(_hoverCell){_hoverCell=null;if(showFlowGhost)drawGrid();}return;}
   // Update hover cell for flow ghost
@@ -3467,18 +3943,31 @@ canvas.addEventListener('mousemove',e=>{
   }
   const S=appMode==='run'&&interp?interp.space:editSpace;
   const c=S.get(cx,cy,vz);
-  if(c!==32&&(c<32||c===127||c>127)){
+  const annot=annotations.get(`${cx},${cy},${vz}`);
+  if(annot&&_hoverStart===null)_hoverStart=Date.now();
+  if(!annot)_hoverStart=null;
+  if(annot&&(Date.now()-_hoverStart)>2000){
+    _tt.textContent=annot.note;
+    _tt.style.borderLeft=`3px solid ${annot.color}`;
+    _tt.style.display='block';
+    _tt.style.left=(e.clientX+14)+'px';
+    _tt.style.top=(e.clientY-8)+'px';
+  }else if(c!==32&&(c<32||c===127||c>127)){
     const name=c<32?` ${CTRL_NAMES[c]}`:c===127?' DEL':c>127?` (ext)`:'';
     _tt.textContent=`(${cx},${cy}) #${c}${name}`;
+    _tt.style.borderLeft='';
     _tt.style.display='block';
     _tt.style.left=(e.clientX+14)+'px';
     _tt.style.top=(e.clientY-8)+'px';
   }else{_tt.style.display='none';}
 });
 canvas.addEventListener('mouseleave',()=>{_tt.style.display='none';if(_hoverCell){_hoverCell=null;if(showFlowGhost)drawGrid();}});
-canvas.addEventListener('keydown',e=>{
+document.addEventListener('keydown',e=>{
+  if(!_gridFocused)return;
+  e.preventDefault();
+  e.stopPropagation();
   if(appMode!=='edit'||cursorX===null)return;
-  // Ctrl/Cmd shortcuts — handle before preventDefault
+  if(e.ctrlKey&&e.key==='Escape'){_gridFocused=false;canvas.blur();return;}
   if(e.ctrlKey||e.metaKey){
     if(e.key==='z'&&!e.shiftKey){doUndo();e.preventDefault();return;}
     if(e.key==='y'||e.key==='Z'){doRedo();e.preventDefault();return;}
@@ -3488,8 +3977,8 @@ canvas.addEventListener('keydown',e=>{
     if(e.key==='f'||e.key==='F'){openFindBar();e.preventDefault();return;}
     if((e.key==='b'||e.key==='B')&&!e.shiftKey){if(cursorX!==null)toggleBreakpoint(cursorX,cursorY,cursorZ);e.preventDefault();return;}
     if((e.key==='b'||e.key==='B')&&e.shiftKey){if(cursorX!==null){const bp=breakpoints.find(b=>b.x===cursorX&&b.y===cursorY&&b.z===cursorZ);if(bp)openBpConfig(bp);}e.preventDefault();return;}
+    if(e.key==='m'||e.key==='M'){if(cursorX!==null)openNoteEditor(cursorX,cursorY,cursorZ);e.preventDefault();return;}
   }
-  e.preventDefault();
   const x=cursorX,y=cursorY,z=cursorZ;
   switch(e.key){
     case 'Escape':_flushBurst();cursorX=null;break;
@@ -3538,7 +4027,40 @@ function pasteCharAtCursor(code){
   }
   refresh();
 }
-
+// ── Custom cursor ─────────────────────────────────────────
+  if(document.getElementById('chkPointerLock')?.checked) {
+    const cx = _plX, cy = _plY;
+    const isRun = appMode === 'run';
+    const color = isRun ? TC.accent || '#4488ff' : '#ffffff';
+    const size = 12;
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.5;
+    ctx.globalAlpha = 0.85;
+    // crosshair lines
+    ctx.beginPath();
+    ctx.moveTo(cx - size, cy); ctx.lineTo(cx - 3, cy);
+    ctx.moveTo(cx + 3,    cy); ctx.lineTo(cx + size, cy);
+    ctx.moveTo(cx, cy - size); ctx.lineTo(cx, cy - 3);
+    ctx.moveTo(cx, cy + 3);    ctx.lineTo(cx, cy + size);
+    ctx.stroke();
+    // center dot
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 1.5, 0, Math.PI*2);
+    ctx.fill();
+    // edit mode: small square bracket corners
+    if(!isRun) {
+      const b = 5;
+      ctx.beginPath();
+      ctx.moveTo(cx-size, cy-b); ctx.lineTo(cx-size, cy-size); ctx.lineTo(cx-b, cy-size);
+      ctx.moveTo(cx+b, cy-size); ctx.lineTo(cx+size, cy-size); ctx.lineTo(cx+size, cy-b);
+      ctx.moveTo(cx-size, cy+b); ctx.lineTo(cx-size, cy+size); ctx.lineTo(cx-b, cy+size);
+      ctx.moveTo(cx+b, cy+size); ctx.lineTo(cx+size, cy+size); ctx.lineTo(cx+size, cy+b);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
 
 function ensureInterp(){
   if(interp&&!interp.halted)return interp;
@@ -3586,7 +4108,7 @@ function doRun(){
 function doReset(){stopInterval();interp=null;execMode='idle';appMode='edit';tabs[activeTabIdx].interp=null;tabs[activeTabIdx].execMode='idle';tabs[activeTabIdx].appMode='edit';refresh();}
 
 function loadFileText(text){
-  try{if(text.trimStart().startsWith('{')){const obj=JSON.parse(text);if(obj.format==='trefunge98'&&Array.isArray(obj.cells)){undoableClear();obj.cells.forEach(({x,y,z,v})=>editSpace.set(x,y,z,v));cursorX=null;selSet=new Set();refresh();return;}}}catch(e){}
+  try{if(text.trimStart().startsWith('{')){const obj=JSON.parse(text);if(obj.format==='trefunge98'&&Array.isArray(obj.cells)){undoableClear();obj.cells.forEach(({x,y,z,v})=>editSpace.set(x??0,y??0,z??0,v));annotations=new Map();if(obj.annotations)obj.annotations.forEach(a=>annotations.set(`${a.x},${a.y},${a.z}`,{note:a.note||'',color:a.color||'#44cc88'}));cursorX=null;selSet=new Set();refresh();return;}}}catch(e){}
   undoableLoad(text,fungeDims);cursorX=null;selSet=new Set();refresh();
 }
 
@@ -3666,12 +4188,95 @@ function normalizeBP(i){
   const minX=Math.min(...cells.map(c=>c.dx)),minY=Math.min(...cells.map(c=>c.dy)),minZ=Math.min(...cells.map(c=>c.dz));
   cells.forEach(c=>{c.dx-=minX;c.dy-=minY;c.dz-=minZ;});
 }
+function normalizeClip(){
+  if(!_clipboard)return;
+  const cells=_clipboard.cells;
+  const minX=Math.min(...cells.map(c=>c.dx)),minY=Math.min(...cells.map(c=>c.dy)),minZ=Math.min(...cells.map(c=>c.dz));
+  cells.forEach(c=>{c.dx-=minX;c.dy-=minY;c.dz-=minZ;});
+}
 function renderBPs(){
   if(!panels.bp.open)return;
   const pLabel=cursorX!==null?`${cursorX},${cursorY},${cursorZ}`:`${vx},${vy},${vz}`;
   const cont=document.getElementById('bpcontent');const W=panels.bp.width;
-  if(!blueprints.length){cont.innerHTML='<div style="color:var(--text-muted);font-size:0.78em;line-height:1.5em">Drag-select cells then 📋 Copy to save blueprints.</div>';return;}
   cont.innerHTML='';
+  // ── Clipboard slot ────────────────────────────────────────
+  const clipDiv=document.createElement('div');
+  clipDiv.className='bpcard';
+  clipDiv.style.cssText='margin-bottom:8px;border:1px solid var(--accent);border-radius:var(--btn-radius,3px);padding:6px;opacity:'+ (_clipboard?'1':'0.45')+';';
+  if(_clipboard){
+    // header row
+    const hrow=document.createElement('div');hrow.className='bprow';
+    const title=document.createElement('span');title.className='bpname';title.textContent='Clipboard';
+    const saveBtn=document.createElement('button');saveBtn.className='small';saveBtn.textContent='💾';
+    saveBtn.title='Save to blueprints';
+    saveBtn.onclick=()=>{
+      // reuse bpPasteModal with description field
+      document.getElementById('bpPasteNameIn').value='Blueprint '+(blueprints.length+1);
+      document.getElementById('bpPasteTA').value='';  // repurpose as description
+      document.getElementById('bpPasteTA').placeholder='Description (optional)';
+      document.getElementById('bpPasteTA').style.height='48px';
+      document.getElementById('bpPasteModal').dataset.mode='clipboard';
+      document.getElementById('bpPasteModal').classList.add('open');
+      setTimeout(()=>document.getElementById('bpPasteNameIn').focus(),50);
+    };
+    const clrBtn=document.createElement('button');clrBtn.className='small danger';clrBtn.textContent='✕';
+    clrBtn.title='Clear clipboard';clrBtn.onclick=()=>{_clipboard=null;renderBPs();};
+    hrow.append(title,saveBtn,clrBtn);
+
+    // transform buttons — same as blueprint cards, operate on _clipboard directly
+    const xrow=document.createElement('div');xrow.style.cssText='display:flex;gap:2px;margin-bottom:3px;flex-wrap:wrap;';
+    const mkXBtn=(label,title,fn)=>{const b=document.createElement('button');b.className='small';b.textContent=label;b.title=title;b.style.cssText='padding:1px 5px;font-size:0.8em;';b.onclick=fn;return b;};
+    const rotateClip=(cw)=>{
+      _clipboard.cells.forEach(c=>{const ox=c.dx,oy=c.dy;c.dx=cw?oy:-oy;c.dy=cw?-ox:ox;});
+      normalizeClip();renderBPs();
+    };
+    const flipClip=(axis)=>{
+      if(axis==='x')_clipboard.cells.forEach(c=>c.dx=-c.dx);
+      else _clipboard.cells.forEach(c=>c.dy=-c.dy);
+      normalizeClip();renderBPs();
+    };
+    xrow.append(
+      mkXBtn('↺','Rotate 90° CCW',()=>rotateClip(false)),
+      mkXBtn('↻','Rotate 90° CW', ()=>rotateClip(true)),
+      mkXBtn('↔','Flip horizontal',()=>flipClip('x')),
+      mkXBtn('↕','Flip vertical',  ()=>flipClip('y')),
+    );
+
+    // cell count
+    const cnt=document.createElement('div');cnt.className='bpcount';cnt.textContent=`${_clipboard.cells.length} cells`;
+
+    // mini canvas preview
+    const zLevels=new Map();
+    _clipboard.cells.forEach(c=>{if(!zLevels.has(c.dz))zLevels.set(c.dz,[]);zLevels.get(c.dz).push(c);});
+    const mxDx=Math.max(0,..._clipboard.cells.map(c=>c.dx)),mxDy=Math.max(0,..._clipboard.cells.map(c=>c.dy));
+    const CW=Math.max(2,Math.min(12,Math.floor((W-20)/(mxDx+1)))),CH=Math.max(2,Math.min(12,Math.floor(80/(mxDy+1))));
+    const previewH=Math.min(80,(mxDy+1)*CH);
+    const previewWrap=document.createElement('div');previewWrap.style.cssText='display:flex;flex-direction:column;gap:2px;margin-bottom:3px;';
+    [...zLevels.keys()].sort((a,b)=>a-b).forEach(dz=>{
+      const prevc=document.createElement('canvas');prevc.className='bpcanvas';
+      prevc.width=(mxDx+1)*CW;prevc.height=previewH;
+      const pc=prevc.getContext('2d');pc.fillStyle=TC.cellEmpty;pc.fillRect(0,0,prevc.width,prevc.height);
+      zLevels.get(dz).forEach(c=>{pc.fillStyle=TC.cellFilled;pc.fillRect(c.dx*CW,c.dy*CH,CW,CH);if(CW>=7&&c.code>=32&&c.code<127){pc.fillStyle=TC.cellText;pc.font=`${Math.min(CW-2,9)}px monospace`;pc.textAlign='center';pc.fillText(String.fromCharCode(c.code),c.dx*CW+CW/2,c.dy*CH+CH/2+3);}});
+      previewWrap.appendChild(prevc);
+    });
+
+    // paste button
+    const pasteBtn=document.createElement('button');pasteBtn.className='bppaste';
+    pasteBtn.textContent=`⬇ Paste @ ${pLabel}`;
+    pasteBtn.onclick=()=>pasteLastBlueprint();
+
+    clipDiv.append(hrow,xrow,cnt,previewWrap,pasteBtn);
+  } else {
+    const empty=document.createElement('div');
+    empty.style.cssText='color:var(--text-muted);font-size:0.78em;padding:2px 0';
+    empty.textContent='Clipboard — empty';
+    clipDiv.appendChild(empty);
+  }
+  cont.appendChild(clipDiv);
+  if(!blueprints.length)return;
+  const hr=document.createElement('hr');hr.style.cssText='border-color:var(--border);margin:4px 0 8px';
+  cont.appendChild(hr);
+
   blueprints.forEach((bp,i)=>{
     if(!bp.description)bp.description='';
     const div=document.createElement('div');div.className='bpcard';
@@ -3866,6 +4471,18 @@ document.getElementById('btnBPPasteOK').onclick=()=>{
   const text=document.getElementById('bpPasteTA').value;
   const name=document.getElementById('bpPasteNameIn').value.trim()||`Blueprint ${blueprints.length+1}`;
   const cells=[];
+  if(document.getElementById('bpPasteModal').dataset.mode==='clipboard'){
+    const name=document.getElementById('bpPasteNameIn').value.trim()||`Blueprint ${blueprints.length+1}`;
+    const desc=document.getElementById('bpPasteTA').value.trim();
+    blueprints.push({...(_clipboard),name,description:desc});
+    document.getElementById('bpPasteModal').dataset.mode='';
+    document.getElementById('bpPasteTA').placeholder='Paste code here…';
+    document.getElementById('bpPasteTA').style.height='';
+    if(!panels.bp.open){panels.bp.open=true;applyPanelStates();resizeCanvas();}
+    refresh();
+    document.getElementById('bpPasteModal').classList.remove('open');
+    return;
+  }
   text.split('\n').forEach((line,row)=>{
     // strip \r if present
     const l=line.endsWith('\r')?line.slice(0,-1):line;
@@ -3927,7 +4544,7 @@ document.getElementById('btnClear').onclick=()=>{document.getElementById('btnCle
 document.getElementById('btnClearYes').onclick=()=>{undoableClear();cursorX=null;selSet=new Set();document.getElementById('btnClear').style.display='';document.getElementById('clearconfirm').style.display='none';refresh();};
 document.getElementById('btnClearNo').onclick=()=>{document.getElementById('btnClear').style.display='';document.getElementById('clearconfirm').style.display='none';};
 document.getElementById('btnExportB98').onclick=()=>{const base=tabs[activeTabIdx].name.replace(/\.b98$/i,'').replace(/[\\/:*?"<>|]/g,'_');const fn=prompt('Save as:',base+'.b98');if(fn){downloadText(editSpace.exportB98(),fn);_hasUnsavedExport=false;}};
-document.getElementById('btnExportJSON').onclick=()=>{const base=tabs[activeTabIdx].name.replace(/\.json$/i,'').replace(/[\\/:*?"<>|]/g,'_');const fn=prompt('Save as:',base+'.json');if(fn){downloadText(editSpace.exportJSON(),fn);_hasUnsavedExport=false;}};
+document.getElementById('btnExportJSON').onclick=()=>{const base=tabs[activeTabIdx].name.replace(/\.json$/i,'').replace(/[\\/:*?"<>|]/g,'_');const fn=prompt('Save as:',base+'.json');if(fn){const obj=JSON.parse(editSpace.exportJSON());obj.annotations=[...annotations.entries()].map(([k,v])=>{const[x,y,z]=k.split(',').map(Number);return{x,y,z,...v};});downloadText(JSON.stringify(obj,null,2),fn);_hasUnsavedExport=false;}};
 document.getElementById('btnZm').onclick=()=>{vz=negSpace?vz-1:Math.max(0,vz-1);if(cursorX!==null)cursorZ=vz;refresh();};
 document.getElementById('btnZp').onclick=()=>{vz++;if(cursorX!==null)cursorZ=vz;refresh();};
 document.getElementById('btnX10m').onclick=()=>{vx=negSpace?vx-10:Math.max(0,vx-10);refresh();};
@@ -4096,6 +4713,59 @@ document.addEventListener('mousedown',e=>{
   if(bp.classList.contains('open')&&!bp.contains(e.target))saveBpConfig();
 });
 
+/* ═══ Note editor ═══ */
+const NOTE_COLORS=[
+  {hex:'#f0c040',label:'Note'},
+  {hex:'#f08030',label:'Warning'},
+  {hex:'#e04040',label:'Bug'},
+  {hex:'#44cc88',label:'Entry'},
+  {hex:'#4488ff',label:'Data'},
+  {hex:'#aa66ff',label:'Fingerprint'},
+  {hex:'#33cccc',label:'Todo'},
+  {hex:'#888899',label:'Dead'},
+];
+
+function openNoteEditor(x,y,z){
+  const key=`${x},${y},${z}`;
+  const existing=annotations.get(key)||{note:'',color:'#f0c040'};
+  const modal=document.getElementById('noteModal');
+  modal.dataset.key=key;
+  document.getElementById('noteTA').value=existing.note;
+  // set active color
+  document.querySelectorAll('.note-color-swatch').forEach(s=>{
+    s.classList.toggle('active',s.dataset.color===existing.color);
+  });
+  document.getElementById('noteModal').classList.add('open');
+  setTimeout(()=>document.getElementById('noteTA').focus(),50);
+}
+
+document.getElementById('btnNoteSave').onclick=()=>{
+  const key=document.getElementById('noteModal').dataset.key;
+  const note=document.getElementById('noteTA').value.trim();
+  const active=document.querySelector('.note-color-swatch.active');
+  const color=active?active.dataset.color:'#f0c040';
+  if(note)annotations.set(key,{note,color});
+  else annotations.delete(key);
+  document.getElementById('noteModal').classList.remove('open');
+  refresh();
+};
+
+document.getElementById('btnNoteDelete').onclick=()=>{
+  annotations.delete(document.getElementById('noteModal').dataset.key);
+  document.getElementById('noteModal').classList.remove('open');
+  refresh();
+};
+
+document.getElementById('btnNoteCancel').onclick=()=>document.getElementById('noteModal').classList.remove('open');
+document.getElementById('noteModal').addEventListener('mousedown',e=>{if(e.target===document.getElementById('noteModal'))document.getElementById('noteModal').classList.remove('open');});
+
+document.querySelectorAll('.note-color-swatch').forEach(s=>{
+  s.onclick=()=>{
+    document.querySelectorAll('.note-color-swatch').forEach(x=>x.classList.remove('active'));
+    s.classList.add('active');
+  };
+});
+
 /* ═══ TRACE CHECKBOX ═══ */
 document.getElementById('chkTrace').onchange=e=>{
   traceGlobal=e.target.checked;
@@ -4219,12 +4889,13 @@ document.getElementById('btnDelSel').onclick=()=>deleteSelection();
 
 function copySelection(){
   const space=appMode==='run'&&interp?interp.space:editSpace;
-  const coords=[...selSet].map(k=>{const[x,y,z]=k.split(',').map(Number);return{x,y,z};});if(!coords.length)return;
+  const coords=[...selSet].map(k=>{const[x,y,z]=k.split(',').map(Number);return{x,y,z};});
+  if(!coords.length)return;
   const bx=Math.min(...coords.map(c=>c.x)),by=Math.min(...coords.map(c=>c.y)),bz=Math.min(...coords.map(c=>c.z));
   const cells=coords.map(c=>({dx:c.x-bx,dy:c.y-by,dz:c.z-bz,code:space.get(c.x,c.y,c.z)})).filter(c=>c.code!==32);
   if(!cells.length)return;
-  blueprints.push({name:`Blueprint ${blueprints.length+1}`,cells});
-  if(!panels.bp.open){panels.bp.open=true;applyPanelStates();resizeCanvas();}refresh();
+  _clipboard={name:'Clipboard',cells};
+  refresh();
 }
 function deleteSelection(){
   _flushBurst();
@@ -4233,8 +4904,8 @@ function deleteSelection(){
   selSet=new Set();refresh();
 }
 function pasteLastBlueprint(){
-  if(!blueprints.length)return;
-  const bp=blueprints[blueprints.length-1];
+  if(!_clipboard)return;
+  const bp=_clipboard;
   const ox=cursorX!==null?cursorX:vx,oy=cursorY!==null?cursorY:vy,oz=cursorZ!==null?cursorZ:vz;
   _flushBurst();
   bp.cells.forEach(c=>{const tx=ox+c.dx,ty=oy+c.dy,tz=oz+c.dz;if(negSpace||(tx>=0&&ty>=0&&tz>=0)){const from=editSpace.get(tx,ty,tz);editSpace.set(tx,ty,tz,c.code);if(from!==c.code){if(!_pendingDeltas)_pendingDeltas=[];_pendingDeltas.push({x:tx,y:ty,z:tz,from,to:c.code});}}});
@@ -4446,6 +5117,7 @@ document.addEventListener('contextmenu', e => {
   if (!e.target.matches('input,textarea,select')) e.preventDefault();
 });
 document.addEventListener('keydown', e => {
+  if (typeof _gridFocused !== 'undefined' && _gridFocused) { e.preventDefault(); return; }
   const ctrl = e.ctrlKey || e.metaKey;
   if (!ctrl && !e.altKey) return;
   const k = e.key.toLowerCase();
@@ -4465,6 +5137,7 @@ document.addEventListener('keydown', e => {
     (e.key === 'F5') ||
     (e.key === 'F7') ||
     (ctrl && e.key === 'F5')
+    
   );
   if (block) e.preventDefault();
 }, { capture: true });

@@ -1,16 +1,40 @@
 /* ═══════════════════════════════════════════════════════════
-   InstructionExecutor
+   InstructionExecutor  (interpreter.js — top half)
+   ═══════════════════════════════════════════════════════════
+
    Handles all instruction dispatch for the interpreter.
+   Created once per Interpreter; shared across all IPs.
+   IP state is passed in per call — the executor is stateless.
 
-   Design: two-tier dispatch.
-     1. Hot-path LUT (lut[charCode]) — covers the ~20 most common instructions
-        (digits, arithmetic, basic stack ops, I/O). Avoids switch overhead on
-        the inner loop's fast path.
-     2. run(code, ip) switch — handles everything else, including control flow,
-        fingerprints, string mode, and complex instructions.
+   DISPATCH DESIGN — two tiers
+   ────────────────────────────
+   1. Hot-path LUT (lut[charCode])
+      256-slot array indexed directly by character code.
+      Contains the ~30 most frequently executed instructions:
+      digits, hex literals, arithmetic, stack ops, I/O, and
+      basic movement. A LUT hit avoids all switch overhead.
+      null = not in LUT, fall through to the switch below.
 
-   The executor is created once per Interpreter instance and shared across
-   all IPs. IP state is passed in per call — the executor itself is stateless.
+   2. run(code, ip) switch
+      Handles everything else: control flow, string mode,
+      block operations, fingerprint load/unload, concurrency,
+      and any instruction too complex for a one-liner.
+
+   3. A–Z fingerprint fast path (inside run, before the switch)
+      ip.fpCache[code-65] is checked first; if a handler is
+      loaded it is called directly without touching the switch.
+
+   HELPER METHODS
+   ──────────────
+   _reflect(ip)      reverse delta — the Funge "error" signal.
+                     Used when an instruction can't execute
+                     (unknown opcode, missing fingerprint, etc.)
+   _stepRaw(ip)      one literal cell step + wrap, NO space/;
+                     skipping. Used by #, j, ', s.
+   _findNextOp(ip)   scan forward skipping spaces and ; blocks
+                     to locate the instruction that k will run.
+   _popCoords(ip)    pop 1/2/3 stack values as a coordinate,
+                     respecting current dims.
    ═══════════════════════════════════════════════════════════ */
 class InstructionExecutor{
   constructor(interp){
@@ -20,34 +44,46 @@ class InstructionExecutor{
     this.libs=this._buildLibs();
 
     // ── Hot-path lookup table ─────────────────────────────────
-    // 256 slots indexed by char code. null = fall through to run() switch.
-    // Only instructions that are extremely common AND have no side-effects
-    // beyond stack/output belong here.
+    // 256 slots indexed by char code. null = not handled here,
+    // fall through to the run() switch for that instruction.
+    // Only pure stack/arithmetic/output/movement ops belong here
+    // — anything that touches ip.stringMode, ip.alive, or needs
+    // multi-line logic lives in the switch instead.
     const lut=this.lut=new Array(256).fill(null);
 
-    // 0–9: push digit value
+    // 0–9: push digit value (char '0'=48 → value 0, etc.)
     for(let c=48;c<=57;c++){const v=c-48;lut[c]=ip=>ip.toss.push(v);}
-    // a–f: push hex value 10–15
+    // a–f: push hex value 10–15 (Funge-98 hex extension)
     for(let c=97;c<=102;c++){const v=c-87;lut[c]=ip=>ip.toss.push(v);}
 
-    // Stack ops: $ : \ n
-    lut[36]=ip=>ip.toss.pop();                                              // $ discard
-    lut[58]=ip=>{const s=ip.toss,v=s.pop();s.push(v);s.push(v)};           // : dup
-    lut[92]=ip=>{const s=ip.toss,b=s.pop(),a=s.pop();s.push(b);s.push(a)}; // \ swap
-    lut[110]=ip=>{ip.toss.d.length=0};                                      // n clear
+    // Stack ops
+    lut[36]=ip=>ip.toss.pop();                                              // $  discard top
+    lut[58]=ip=>{const s=ip.toss,v=s.pop();s.push(v);s.push(v)};           // :  duplicate top
+    lut[92]=ip=>{const s=ip.toss,b=s.pop(),a=s.pop();s.push(b);s.push(a)}; // \  swap top two
+    lut[110]=ip=>{ip.toss.d.length=0};                                      // n  clear stack
 
-    // Arithmetic: + - * / % ` !
-    lut[43]=ip=>{const s=ip.toss,b=s.pop(),a=s.pop();s.push(a+b)};
-    lut[45]=ip=>{const s=ip.toss,b=s.pop(),a=s.pop();s.push(a-b)};
-    lut[42]=ip=>{const s=ip.toss,b=s.pop(),a=s.pop();s.push(a*b)};
-    lut[47]=ip=>{const s=ip.toss,b=s.pop(),a=s.pop();s.push(b===0?0:Math.trunc(a/b))};
-    lut[37]=ip=>{const s=ip.toss,b=s.pop(),a=s.pop();s.push(b===0?0:a%b)};
-    lut[96]=ip=>{const s=ip.toss,b=s.pop(),a=s.pop();s.push(a>b?1:0)};     // ` greater-than
-    lut[33]=ip=>{const s=ip.toss;s.push(s.pop()===0?1:0)};                 // ! logical NOT
+    // Arithmetic — all pop b (top), pop a, push result
+    lut[43]=ip=>{const s=ip.toss,b=s.pop(),a=s.pop();s.push(a+b)};         // +
+    lut[45]=ip=>{const s=ip.toss,b=s.pop(),a=s.pop();s.push(a-b)};         // -
+    lut[42]=ip=>{const s=ip.toss,b=s.pop(),a=s.pop();s.push(a*b)};         // *
+    lut[47]=ip=>{const s=ip.toss,b=s.pop(),a=s.pop();s.push(b===0?0:Math.trunc(a/b))}; // /  (0 on div-by-zero)
+    lut[37]=ip=>{const s=ip.toss,b=s.pop(),a=s.pop();s.push(b===0?0:a%b)}; // %  (0 on div-by-zero)
+    lut[96]=ip=>{const s=ip.toss,b=s.pop(),a=s.pop();s.push(a>b?1:0)};     // `  greater-than
+    lut[33]=ip=>{const s=ip.toss;s.push(s.pop()===0?1:0)};                 // !  logical NOT
 
-    // Output: , .
-    lut[44]=ip=>this.I.emit(String.fromCharCode(ip.toss.pop())); // , output as char
-    lut[46]=ip=>this.I.emit(ip.toss.pop().toString(10)+' ');     // . output as integer
+    // Output
+    lut[44]=ip=>this.I.emit(String.fromCharCode(ip.toss.pop())); // ,  output as character
+    lut[46]=ip=>this.I.emit(ip.toss.pop().toString(10)+' ');     // .  output as decimal integer + space
+
+    // Basic movement — all six cardinal directions.
+    // In hovermode (MODE fingerprint H): add to delta rather than set it.
+    // ^/v/h/l also enforce dimensionality — reflect if dims < required.
+    lut[62]=ip=>{if(ip._hovermode)ip.dx+=1;else{ip.dx=1;ip.dy=0;ip.dz=0;}};                                    // >  east   (always valid)
+    lut[60]=ip=>{if(ip._hovermode)ip.dx-=1;else{ip.dx=-1;ip.dy=0;ip.dz=0;}};                                   // <  west   (always valid)
+    lut[118]=ip=>{if(ip._hovermode)ip.dy+=1;else if(this.I.dims>=2){ip.dx=0;ip.dy=1;ip.dz=0;}else this._reflect(ip)};  // v  south  (2D+)
+    lut[94] =ip=>{if(ip._hovermode)ip.dy-=1;else if(this.I.dims>=2){ip.dx=0;ip.dy=-1;ip.dz=0;}else this._reflect(ip)}; // ^  north  (2D+)
+    lut[104]=ip=>{if(ip._hovermode)ip.dz+=1;else if(this.I.dims>=3){ip.dx=0;ip.dy=0;ip.dz=1;}else this._reflect(ip)};  // h  high   (3D only)
+    lut[108]=ip=>{if(ip._hovermode){ip.dz-=1;}else if(this.I.dims>=3){ip.dx=0;ip.dy=0;ip.dz=-1;}else this._reflect(ip)};// l  low    (3D only)
   }
   // Reverse the IP's delta — used when an instruction can't execute
   // (unrecognised opcode, fingerprint not loaded, invalid operand, etc.)
@@ -136,11 +172,7 @@ class InstructionExecutor{
       // (stack/arith/IO now handled by LUT — only complex instructions remain)
       case 126:{const c=I.readChar();if(c===null)this._reflect(ip);else t.push(c)}break;
       case 38:{const v=I.readInt();if(v===null)this._reflect(ip);else t.push(v)}break;
-      case 62:ip.dx=1;ip.dy=0;ip.dz=0;break;case 60:ip.dx=-1;ip.dy=0;ip.dz=0;break;
-      case 118:ip.dx=0;ip.dy=1;ip.dz=0;break;case 94:ip.dx=0;ip.dy=-1;ip.dz=0;break;
-      // h/l: only meaningful in 3D — reflect in lower dims
-      case 104:if(I.dims>=3){ip.dx=0;ip.dy=0;ip.dz=1;}else this._reflect(ip);break;
-      case 108:if(I.dims>=3){ip.dx=0;ip.dy=0;ip.dz=-1;}else this._reflect(ip);break;
+      // r- always reflect, z - no-op
       case 114:this._reflect(ip);break;case 122:break;
       // ?: random direction limited to current dims
       case 63:{
@@ -262,9 +294,17 @@ class InstructionExecutor{
         ip.toss=ot;
         xfer.forEach(v=>ot.push(v));
       }break;
+      // u: Transfer — move n items between TOSS and SOSS.
+      // n>0: pop n items from SOSS and push onto TOSS.
+      // n<0: pop |n| items from TOSS and push onto SOSS.
+      // Reflect if SOSS is empty.
       case 117:{if(!ip.soss.length){this._reflect(ip);break}const n=ip.toss.pop(),ss=ip.soss[ip.soss.length-1];if(n>0){for(let i=0;i<n;i++)ip.toss.push(ss.len?ss.pop():0)}else if(n<0){for(let i=0;i<-n;i++)ss.push(ip.toss.pop())}}break;
+      // t: fork — create a child IP moving in the opposite direction.
+      // Child is stored in ip._fork and collected at end of tick.
       case 116:ip._fork=ip.fork();break;
+      // @: end this IP's execution thread.
       case 64:ip.alive=false;break;
+      // q: quit — halt the entire interpreter with an exit code.
       case 113:{const rc=t.pop();I.halted=true;I.ips.forEach(p=>p.alive=false);if(I.onHalt)I.onHalt(rc)}break;
       // y: system info — dims-aware, correct stack reporting
       case 121:{
@@ -310,8 +350,20 @@ class InstructionExecutor{
           for(let i=sys.length-1;i>=0;i--) t.push(sys[i]);
         }
       }break;
+      // ( Load fingerprint
+      // Pop n, then pop n bytes to build a fingerprint id (big-endian).
+      // Look up the id in this.libs (built from FP_REGISTRY at startup).
+      // For each letter A-Z the fingerprint defines, push its handler onto
+      // the per-IP stack ip.fp[letter] and update ip.fpCache for O(1) dispatch.
+      // Push the fingerprint id and 1 (success) onto the stack.
+      // Reflect if the fingerprint is not found.
       case 40:{const n=t.pop();let id=0;for(let i=0;i<n;i++)id=(id*256+t.pop())|0;const lib=this.libs.get(id);if(!lib){this._reflect(ip);break}for(let c=65;c<=90;c++)if(lib[c]){if(!ip.fp.has(c))ip.fp.set(c,[]);ip.fp.get(c).push(lib[c]);ip.fpCache[c-65]=lib[c];}t.push(id);t.push(1)}break;
+      // ) Unload fingerprint
+      // Same id-building protocol as (. Pop each letter's handler stack
+      // and restore the previous handler in fpCache (or null if stack empties).
+      // Reflect if the fingerprint is not found.
       case 41:{const n=t.pop();let id=0;for(let i=0;i<n;i++)id=(id*256+t.pop())|0;const lib=this.libs.get(id);if(!lib){this._reflect(ip);break}for(let c=65;c<=90;c++){const s=ip.fp.get(c);if(s&&s.length&&lib[c]){s.pop();ip.fpCache[c-65]=s.length?s[s.length-1]:null;}}}break;
+      // = shell execute, i file input, o file output — not implemented
       case 61:case 105:case 111:this._reflect(ip);break;
       case 32:break;
       default:this._reflect(ip);break;
@@ -319,26 +371,57 @@ class InstructionExecutor{
   }
 }
 /* ═══════════════════════════════════════════════════════════
-   Interpreter
-   Top-level execution state. Owns funge-space, all IPs, I/O buffers,
-   and the InstructionExecutor. The UI calls step() repeatedly.
+   Interpreter  (interpreter.js — bottom half)
+   ═══════════════════════════════════════════════════════════
 
-   Key fields:
-     space      — FungeSpace holding all cell values
-     ips        — live IPs being executed this tick
-     deadIps    — IPs that have died (for trace/display)
-     tick       — monotonically increasing step counter
-     dims       — 1, 2, or 3 (controls which stack coords g/p/y pop)
-     allowNeg   — whether negative coordinates are permitted
-     inputBuf   — string of pending input characters
-     inputPos   — read cursor into inputBuf
-     heatmap    — visit counts per cell per IP (for hotpath overlay)
-     pgFlash    — short-lived p/g flash events (for put/get overlay)
+   Top-level execution state. Owns funge-space, all live IPs,
+   I/O buffers, and the InstructionExecutor. The UI calls
+   step() once per tick from its run loop.
 
-   Callbacks (set by UI):
-     onHalt(rc) — called when execution ends
-     onOut(s)   — called when output is emitted
-     onBreak(ip,bp) — called when a breakpoint pauses execution
+   KEY FIELDS
+   ──────────
+   space       FungeSpace — the program grid
+   ips         live IPs being executed this tick
+   deadIps     IPs that have died (kept for trace/display)
+   tick        monotonically increasing step counter
+   dims        1, 2, or 3 — controls how many coords g/p/x/y pop
+   allowNeg    whether negative coordinates are valid for g/p
+   inputBuf    pending input characters (string)
+   inputPos    read cursor into inputBuf
+   heatmap     visit counts per cell per IP (for hotpath overlay)
+                 Map: "x|y|z" → Map(ipId → visitCount)
+   pgFlash     short-lived put/get flash events for the overlay
+                 [{x,y,z, type:'p'|'g', ttl:8}]
+
+   CALLBACKS  (set by the UI layer)
+   ─────────────────────────────────
+   onHalt(rc)        called when execution ends (rc = exit code)
+   onOut(s)          called whenever output is emitted
+   onBreak(ip, bp)   called when a breakpoint pauses execution
+
+   step() STRUCTURE
+   ─────────────────
+   Phase 1 — Breakpoint pre-pass
+     Walk all live IPs, check breakpoints BEFORE executing.
+     If any BP fires with act.break=true, pause immediately.
+     Checked before tick++ so displayed tick matches paused state.
+     _skipBpOnce suppresses one pre-pass after a resume to avoid
+     immediately re-triggering the breakpoint we just unpaused from.
+
+   Phase 2 — Execute
+     For each live IP (skipping dormant ones):
+       • Read instruction at current cell
+       • Record visit in heatmap
+       • If tracing: snapshot delta, enable stack recorder
+       • Execute via exec.run() (or push char in string mode)
+       • Apply switchmode cell swap if active
+       • Write trace entry if tracing
+       • Advance IP to next cell (unless _skipAdvance)
+       • Collect any forked child IPs
+
+   Phase 3 — Collect
+     Replace this.ips with the survivors + newly forked IPs.
+     If no IPs remain and halt wasn't triggered, halt with rc=0.
    ═══════════════════════════════════════════════════════════ */
 class Interpreter{
   constructor(){
@@ -571,6 +654,14 @@ class Interpreter{
         else{ip.toss.push(c);}
       }else{
         this.exec.run(c,ip);
+      }
+      if(ip._switchmode){
+        // MODE switchmode: when a paired bracket executes, overwrite the cell
+        // it's sitting on with its partner instruction. This creates a toggle
+        // that alternates between the two forms each time it is executed,
+        // letting coincident IPs take different paths on successive passes.
+        const _sp={91:93,93:91,123:125,125:123,40:41,41:40}; // [ ] { } ( )
+        if(_sp[c]!==undefined) this.space.set(ip.x,ip.y,ip.z,_sp[c]);
       }
       // — Trace post —
       if(tracePre){

@@ -1,0 +1,663 @@
+/* ═══════════════════════════════════════════════════════════
+   InstructionExecutor
+   Handles all instruction dispatch for the interpreter.
+
+   Design: two-tier dispatch.
+     1. Hot-path LUT (lut[charCode]) — covers the ~20 most common instructions
+        (digits, arithmetic, basic stack ops, I/O). Avoids switch overhead on
+        the inner loop's fast path.
+     2. run(code, ip) switch — handles everything else, including control flow,
+        fingerprints, string mode, and complex instructions.
+
+   The executor is created once per Interpreter instance and shared across
+   all IPs. IP state is passed in per call — the executor itself is stateless.
+   ═══════════════════════════════════════════════════════════ */
+class InstructionExecutor{
+  constructor(interp){
+    this.I=interp;
+
+    // Build fingerprint library (see fingerprints.js)
+    this.libs=this._buildLibs();
+
+    // ── Hot-path lookup table ─────────────────────────────────
+    // 256 slots indexed by char code. null = fall through to run() switch.
+    // Only instructions that are extremely common AND have no side-effects
+    // beyond stack/output belong here, as well as basic movement.
+    const lut=this.lut=new Array(256).fill(null);
+
+    // 0–9: push digit value
+    for(let c=48;c<=57;c++){const v=c-48;lut[c]=ip=>ip.toss.push(v);}
+    // a–f: push hex value 10–15
+    for(let c=97;c<=102;c++){const v=c-87;lut[c]=ip=>ip.toss.push(v);}
+
+    // Stack ops: $ : \ n
+    lut[36]=ip=>ip.toss.pop();                                              // $ discard
+    lut[58]=ip=>{const s=ip.toss,v=s.pop();s.push(v);s.push(v)};           // : dup
+    lut[92]=ip=>{const s=ip.toss,b=s.pop(),a=s.pop();s.push(b);s.push(a)}; // \ swap
+    lut[110]=ip=>{ip.toss.d.length=0};                                      // n clear
+
+    // Arithmetic: + - * / % ` !
+    lut[43]=ip=>{const s=ip.toss,b=s.pop(),a=s.pop();s.push(a+b)};
+    lut[45]=ip=>{const s=ip.toss,b=s.pop(),a=s.pop();s.push(a-b)};
+    lut[42]=ip=>{const s=ip.toss,b=s.pop(),a=s.pop();s.push(a*b)};
+    lut[47]=ip=>{const s=ip.toss,b=s.pop(),a=s.pop();s.push(b===0?0:Math.trunc(a/b))};
+    lut[37]=ip=>{const s=ip.toss,b=s.pop(),a=s.pop();s.push(b===0?0:a%b)};
+    lut[96]=ip=>{const s=ip.toss,b=s.pop(),a=s.pop();s.push(a>b?1:0)};     // ` greater-than
+    lut[33]=ip=>{const s=ip.toss;s.push(s.pop()===0?1:0)};                 // ! logical NOT
+
+    // Output: , .
+    lut[44]=ip=>this.I.emit(String.fromCharCode(ip.toss.pop())); // , output as char
+    lut[46]=ip=>this.I.emit(ip.toss.pop().toString(10)+' ');     // . output as integer
+
+    // Basic movement, ^<>vhl
+    lut[62]=ip=>{if(ip._hovermode)ip.dx+=1;else{ip.dx=1;ip.dy=0;ip.dz=0;}};  // >
+    lut[60]=ip=>{if(ip._hovermode)ip.dx-=1;else{ip.dx=-1;ip.dy=0;ip.dz=0;}}; // <
+    lut[118]=ip=>{if(ip._hovermode)ip.dy+=1;else if(I.dims>=2){ip.dx=0;ip.dy=1;ip.dz=0;}else this._reflect(ip)};// v
+    lut[94] =ip=>{if(ip._hovermode)ip.dy-=1;else if(I.dims>=2){ip.dx=0;ip.dy=-1;ip.dz=0;}else this._reflect(ip)};// ^
+    lut[104]=ip=>{if(ip._hovermode)ip.dz+=1;else if(I.dims>=3){ip.dx=0;ip.dy=0;ip.dz=1;}else this._reflect(ip);}// h
+    lut[108]=ip=>{if(ip._hovermode){ip.dz-=1;}else if(I.dims>=3){ip.dx=0;ip.dy=0;ip.dz=-1;}else this._reflect(ip);} // l
+  }
+  // Reverse the IP's delta — used when an instruction can't execute
+  // (unrecognised opcode, fingerprint not loaded, invalid operand, etc.)
+  _reflect(ip){ip.dx=-ip.dx;ip.dy=-ip.dy;ip.dz=-ip.dz}
+
+  // Move IP exactly one cell in its current direction, wrapping at bounds.
+  // Does NOT skip spaces or ; blocks — lands on the literal next cell.
+  // Used by:
+  //   #  (trampoline)  — skips one cell, must land exactly one step away
+  //   j  (jump)        — counts literal cells, not logical instructions
+  //   '  (fetch)       — reads the literal next character
+  //   s  (store)       — writes to the literal next cell
+  _stepRaw(ip){ip.x+=ip.dx;ip.y+=ip.dy;ip.z+=ip.dz;this.I._wrap(ip);}
+  // Scan forward to find the instruction that k (0x6B) would execute.
+  //
+  // k repeats the *next real instruction* N times. "Real" means:
+  //   - not a space (spaces are skipped in normal movement)
+  //   - not inside a ; ... ; skip block
+  //
+  // This does NOT move ip permanently — it borrows ip temporarily for _wrap()
+  // (which needs an IP object) but restores ip's position before returning.
+  //
+  // Returns { x, y, z, code } of the found instruction.
+  _findNextOp(ip){
+    const S=this.I.space;
+    let tx=ip.x,ty=ip.y,tz=ip.z;
+    // Helper: one raw step + wrap using temp coords
+    const step=()=>{
+      tx+=ip.dx;ty+=ip.dy;tz+=ip.dz;
+      const ox=ip.x,oy=ip.y,oz=ip.z;
+      ip.x=tx;ip.y=ty;ip.z=tz;this.I._wrap(ip);
+      tx=ip.x;ty=ip.y;tz=ip.z;ip.x=ox;ip.y=oy;ip.z=oz;
+    };
+    step(); // move off k
+    let g=0;
+    while(g++<1e5){
+      const c=S.get(tx,ty,tz);
+      if(c===32){step();continue;}
+      if(c===59){
+        // execute a ; skip: advance until we find the closing ;
+        let g2=0;do{step();if(g2++>1e5)break;}while(S.get(tx,ty,tz)!==59);
+        step(); // move past closing ;
+        continue;
+      }
+      break; // found real instruction
+    }
+    return{x:tx,y:ty,z:tz,code:S.get(tx,ty,tz)};
+  }
+  // Pop a vector using only as many coords as the current dimensionality requires.
+  // In 1D: pops x only (y=z=0). In 2D: pops y,x (z=0). In 3D: pops z,y,x.
+  // Used by g, p, x — instructions whose stack protocol is dims-dependent.
+  _popCoords(ip){
+    const d=this.I.dims;
+    if(d>=3){const z=ip.toss.pop(),y=ip.toss.pop(),x=ip.toss.pop();return{x,y,z};}
+    if(d>=2){const y=ip.toss.pop(),x=ip.toss.pop();return{x,y,z:0};}
+    return{x:ip.toss.pop(),y:0,z:0};
+  }
+  get space(){return this.I.space;}
+  get output(){return this.I.output;}
+  set output(v){this.I.output=v;}
+  _readLine(){
+    const I=this.I;
+    let s='',c;
+    while((c=I.readChar())!==null&&c!==10)s+=String.fromCharCode(c);
+    return s;
+  }
+  // Delegates to buildLibs() in fingerprints.js.
+  // Called as buildLibs.call(this) so each fp file's `this` is the executor.
+  _buildLibs(){
+    return buildLibs.call(this);
+  }
+  run(code,ip){
+    const I=this.I,S=I.space,t=ip.toss;
+    // Control chars: no-op per spec
+    if((code>0&&code<32)||code===127){return;}
+    // LUT fast path: handles digits, hex, stack ops, arithmetic, I/O
+    const fn=this.lut[code];
+    if(fn){fn(ip);return;}
+    // A-Z: per-IP fingerprint cache (one array lookup)
+    if(code>=65&&code<=90){
+      const h=ip.fpCache[code-65];
+      if(h){h(ip);return;}
+      this._reflect(ip);return;
+    }
+    switch(code){
+      // (stack/arith/IO now handled by LUT — only complex instructions remain)
+      case 126:{const c=I.readChar();if(c===null)this._reflect(ip);else t.push(c)}break;
+      case 38:{const v=I.readInt();if(v===null)this._reflect(ip);else t.push(v)}break;
+      // h/l: only meaningful in 3D — reflect in lower dims
+      case 104:if(I.dims>=3){ip.dx=0;ip.dy=0;ip.dz=1;}else this._reflect(ip);break;
+      case 108:if(I.dims>=3){ip.dx=0;ip.dy=0;ip.dz=-1;}else this._reflect(ip);break;
+      case 114:this._reflect(ip);break;case 122:break;
+      // ?: random direction limited to current dims
+      case 63:{
+        const pool=I.dims>=3
+          ?[{x:1,y:0,z:0},{x:-1,y:0,z:0},{x:0,y:1,z:0},{x:0,y:-1,z:0},{x:0,y:0,z:1},{x:0,y:0,z:-1}]
+          :I.dims>=2?[{x:1,y:0,z:0},{x:-1,y:0,z:0},{x:0,y:1,z:0},{x:0,y:-1,z:0}]
+          :[{x:1,y:0,z:0},{x:-1,y:0,z:0}];
+        const d=pool[Math.floor(Math.random()*pool.length)];ip.dx=d.x;ip.dy=d.y;ip.dz=d.z;
+      }break;
+      // _ horizontal if: go west if non-zero, east if zero (x-axis)
+      // | vertical if:   go north if non-zero, south if zero (y-axis)
+      // m z-axis if:     go high (+z) if non-zero, low (-z) if zero (Trefunge only)
+      case 95:{const v=t.pop();ip.dx=v?-1:1;ip.dy=0;ip.dz=0}break;
+      case 124:{const v=t.pop();ip.dx=0;ip.dy=v?-1:1;ip.dz=0}break;
+      case 109:{const v=t.pop();ip.dx=0;ip.dy=0;ip.dz=v?1:-1}break;
+      case 119:{const b=t.pop(),a=t.pop();if(a>b){const nx=-ip.dy,ny=ip.dx;ip.dx=nx;ip.dy=ny}else if(a<b){const nx=ip.dy,ny=-ip.dx;ip.dx=nx;ip.dy=ny}}break;
+      case 91:{const nx=ip.dy,ny=-ip.dx;ip.dx=nx;ip.dy=ny}break;case 93:{const nx=-ip.dy,ny=ip.dx;ip.dx=nx;ip.dy=ny}break;
+      // x: set delta — dims-aware pop
+      case 120:{const v=this._popCoords(ip);ip.dx=v.x;ip.dy=v.y;ip.dz=v.z}break;
+      // #: trampoline — skip exactly one cell, NO space-skipping
+      case 35:this._stepRaw(ip);break;
+      // ; should never be landed on during normal execution — _advance() always
+      // skips ; ... ; blocks entirely. If an IP lands here anyway (e.g. via 'x'
+      // setting an exotic delta that bypasses _advance's skip), reflect as fallback.
+      case 59:this._reflect(ip);break;
+      // j: jump n cells in delta direction — counts LITERAL cells (no space skipping)
+      // IP lands on the target cell; _advance in step() then carries it forward normally.
+      case 106:{
+        const n=t.pop();
+        if(n===0)break;
+        if(n<0){
+          // jump backward: reverse delta, step |n| raw cells, restore delta
+          const od=ip.dx,oe=ip.dy,of=ip.dz;
+          ip.dx=-od;ip.dy=-oe;ip.dz=-of;
+          for(let i=0;i<-n;i++)this._stepRaw(ip);
+          ip.dx=od;ip.dy=oe;ip.dz=of;
+        }else{
+          for(let i=0;i<n;i++)this._stepRaw(ip);
+        }
+      }break;
+      // k: Iterate — execute next instruction n times AT k (not at operand cell).
+      // Spaces and ; blocks are skipped to find the operand.
+      // n=0: advance IP to operand cell (so normal advance skips it).
+      // n>0: execute opCode n times at k; IP stays at k; normal _advance then
+      //      carries IP forward to the operand, which executes once more naturally.
+      // n<0: reflect.
+      case 107:{
+        const n=t.pop();
+        if(n<0){this._reflect(ip);break;}
+        const{x:opX,y:opY,z:opZ,code:opCode}=this._findNextOp(ip);
+        if(n===0){
+          // k=0 is a no-op — execute the operand zero times.
+          // Move IP onto the operand cell without executing it; _advance()
+          // in step() will then carry the IP forward past it normally.
+          ip.x=opX;ip.y=opY;ip.z=opZ;
+          break;
+        }
+        // Execute n times AT the k cell (ip position unchanged between runs
+        // unless the instruction itself moves ip, e.g. #)
+        for(let i=0;i<n;i++)this.run(opCode,ip);
+        // DO NOT advance to operand — leave IP at k (or wherever the
+        // instruction moved it). Normal _advance in step() handles movement.
+      }break;
+      case 34:ip.stringMode=!ip.stringMode;break;
+      // ' fetch: land on the LITERAL next cell (no space-skipping)
+      case 39:{this._stepRaw(ip);t.push(S.get(ip.x,ip.y,ip.z))}break;
+      // s store: write to the LITERAL next cell (no space-skipping)
+      case 115:{const c=t.pop();this._stepRaw(ip);S.set(ip.x,ip.y,ip.z,c)}break;
+      // g: pop coords (dims-aware), push cell value
+      case 103:{const v=this._popCoords(ip);const gx=v.x+ip.sx,gy=v.y+ip.sy,gz=v.z+ip.sz;if(!I.allowNeg&&(gx<0||gy<0||gz<0)){t.push(0);break;}t.push(S.get(gx,gy,gz));I.pgFlash.push({x:gx,y:gy,z:gz,type:'g',ttl:8});}break;
+      // p: pop coords (dims-aware), then pop value, write cell
+      case 112:{const v=this._popCoords(ip);const px=v.x+ip.sx,py=v.y+ip.sy,pz=v.z+ip.sz;const c=t.pop();if(!I.allowNeg&&(px<0||py<0||pz<0))break;S.set(px,py,pz,c);I.pgFlash.push({x:px,y:py,z:pz,type:'p',ttl:8});}break;
+      // { Begin Block
+      // Spec order:
+      //   1. Pop n.
+      //   2. Push new stack onto stack-stack (old TOSS becomes SOSS).
+      //   3a. If n>0: transfer n items from SOSS to new TOSS.
+      //   3b. If n<0: push |n| zeros onto SOSS (old TOSS).
+      //   4. Push storage offset onto SOSS.
+      //   5. Update storage offset to cell after {.
+      case 123:{
+        const n=t.pop(), ot=ip.toss;
+        // 1. If n>0, capture the top n items from old TOSS before we touch it
+        const xfer=[];
+        if(n>0){for(let i=0;i<n;i++)xfer.unshift(ot.pop());}
+        // 2. If n<0, push |n| zeros onto old TOSS (it becomes SOSS)
+        if(n<0){for(let i=0;i<-n;i++)ot.push(0);}
+        // 3. Push storage offset onto old TOSS (becomes SOSS)
+        ot.push(ip.sx);
+        if(I.dims>=2)ot.push(ip.sy);
+        if(I.dims>=3)ot.push(ip.sz);
+        // 4. Old TOSS becomes SOSS; new empty TOSS is current
+        ip.soss.push(ot);ip.toss=new Stack();
+        // 5. Transfer captured items to new TOSS
+        xfer.forEach(v=>ip.toss.push(v));
+        // 6. Advance storage offset to cell after {
+        ip.sx=ip.x+ip.dx;
+        ip.sy=I.dims>=2?ip.y+ip.dy:0;
+        ip.sz=I.dims>=3?ip.z+ip.dz:0;
+      }break;
+      // } End Block
+      // Reverse of {: restore old TOSS, restore SO, transfer items.
+      case 125:{
+        if(!ip.soss.length){this._reflect(ip);break;}
+        const n=ip.toss.pop();
+        // 1. Capture n items from new TOSS to transfer to old TOSS
+        const xfer=[];
+        if(n>0)for(let i=0;i<n;i++)xfer.unshift(ip.toss.pop());
+        // 2. Restore old TOSS
+        const ot=ip.soss.pop();
+        // 3. Pop SO — { pushed sx first, then sy, then sz (if dims allow)
+        //    so top of stack is sz (if 3D), then sy, then sx
+        if(I.dims>=3)ip.sz=ot.pop();else ip.sz=0;
+        if(I.dims>=2)ip.sy=ot.pop();else ip.sy=0;
+        ip.sx=ot.pop();
+        // 4. If n<0: pop |n| items from the now-restored TOSS
+        if(n<0)for(let i=0;i<-n;i++)ot.pop();
+        // 5. Make old TOSS current, then push transferred items
+        ip.toss=ot;
+        xfer.forEach(v=>ot.push(v));
+      }break;
+      case 117:{if(!ip.soss.length){this._reflect(ip);break}const n=ip.toss.pop(),ss=ip.soss[ip.soss.length-1];if(n>0){for(let i=0;i<n;i++)ip.toss.push(ss.len?ss.pop():0)}else if(n<0){for(let i=0;i<-n;i++)ss.push(ip.toss.pop())}}break;
+      case 116:ip._fork=ip.fork();break;
+      case 64:ip.alive=false;break;
+      case 113:{const rc=t.pop();I.halted=true;I.ips.forEach(p=>p.alive=false);if(I.onHalt)I.onHalt(rc)}break;
+      // y: system info — dims-aware, correct stack reporting
+      case 121:{
+        const n=t.pop(), b=S.getBounds(), now=new Date(), d=I.dims;
+        // sys[0] = topmost item (flags). Build top-to-bottom.
+        const sys=[];
+        const vec=(x,y,z)=>{if(d>=3)sys.push(z);if(d>=2)sys.push(y);sys.push(x);};
+        sys.push(1);             // [0]  flags: only t (concurrent) is implemented
+        sys.push(4);             // [1]  bytes per cell
+        sys.push(0x54524636);    // [2]  handprint "TRF6"
+        sys.push(1);             // [3]  version
+        sys.push(0);             // [4]  operating paradigm (0 = unavailable)
+        sys.push(47);            // [5]  path separator '/'
+        sys.push(d);             // [6]  dimensions (scalars per vector)
+        sys.push(ip.id);         // [7]  unique IP id
+        sys.push(0);             // [8]  team number
+        vec(ip.x,ip.y,ip.z);    // [9..]  IP position
+        vec(ip.dx,ip.dy,ip.dz); //        IP delta
+        vec(ip.sx,ip.sy,ip.sz); //        storage offset
+        vec(b.x0,b.y0,b.z0);    //        least point (absolute)
+        vec(b.x1-b.x0,b.y1-b.y0,b.z1-b.z0); // greatest point RELATIVE to least
+        // date: (year-1900)*256*256 + month*256 + day   (note: spec date first, time second)
+        sys.push((now.getFullYear()-1900)*65536+(now.getMonth()+1)*256+now.getDate());
+        sys.push(now.getHours()*65536+now.getMinutes()*256+now.getSeconds());
+        // stack info: count on top, then TOSS size, then SOSS top-to-bottom
+        sys.push(ip.soss.length + 1);        // total stack count
+        sys.push(ip.toss.len);               // TOSS (top of stack-stack) size
+        for(let i=ip.soss.length-1;i>=0;i--) sys.push(ip.soss[i].len); // SOSS top→bottom
+        // null-terminated command line args (just null null for us)
+        sys.push(0); sys.push(0);
+        // null-terminated env vars (just a terminating null)
+        sys.push(0);
+      
+        if(n>0){
+          // Push everything, pick nth from top (may reach pre-y stack), clean up
+          const before=t.d.length;
+          for(let i=sys.length-1;i>=0;i--) t.push(sys[i]); // sys[0] on top
+          const pick = t.d[t.d.length - n] ?? 0;
+          t.d.length = before;
+          t.push(pick);
+        } else {
+          // 0y or negative: push all, sys[0] ends up on top → push in reverse
+          for(let i=sys.length-1;i>=0;i--) t.push(sys[i]);
+        }
+      }break;
+      case 40:{const n=t.pop();let id=0;for(let i=0;i<n;i++)id=(id*256+t.pop())|0;const lib=this.libs.get(id);if(!lib){this._reflect(ip);break}for(let c=65;c<=90;c++)if(lib[c]){if(!ip.fp.has(c))ip.fp.set(c,[]);ip.fp.get(c).push(lib[c]);ip.fpCache[c-65]=lib[c];}t.push(id);t.push(1)}break;
+      case 41:{const n=t.pop();let id=0;for(let i=0;i<n;i++)id=(id*256+t.pop())|0;const lib=this.libs.get(id);if(!lib){this._reflect(ip);break}for(let c=65;c<=90;c++){const s=ip.fp.get(c);if(s&&s.length&&lib[c]){s.pop();ip.fpCache[c-65]=s.length?s[s.length-1]:null;}}}break;
+      case 61:case 105:case 111:this._reflect(ip);break;
+      case 32:break;
+      default:this._reflect(ip);break;
+    }
+  }
+}
+/* ═══════════════════════════════════════════════════════════
+   Interpreter
+   Top-level execution state. Owns funge-space, all IPs, I/O buffers,
+   and the InstructionExecutor. The UI calls step() repeatedly.
+
+   Key fields:
+     space      — FungeSpace holding all cell values
+     ips        — live IPs being executed this tick
+     deadIps    — IPs that have died (for trace/display)
+     tick       — monotonically increasing step counter
+     dims       — 1, 2, or 3 (controls which stack coords g/p/y pop)
+     allowNeg   — whether negative coordinates are permitted
+     inputBuf   — string of pending input characters
+     inputPos   — read cursor into inputBuf
+     heatmap    — visit counts per cell per IP (for hotpath overlay)
+     pgFlash    — short-lived p/g flash events (for put/get overlay)
+
+   Callbacks (set by UI):
+     onHalt(rc) — called when execution ends
+     onOut(s)   — called when output is emitted
+     onBreak(ip,bp) — called when a breakpoint pauses execution
+   ═══════════════════════════════════════════════════════════ */
+class Interpreter{
+  constructor(){
+    this.space=new FungeSpace();
+    this.ips=[];this.deadIps=[];
+    this.tick=0;this.halted=false;this.paused=false;
+    this.output='';this.inputBuf='';this.inputPos=0;
+    this.dims=3;this.allowNeg=false;
+    this.traceGlobal=false;this.breakpoints=[];
+    this.exec=new InstructionExecutor(this);
+    this.onHalt=null;this.onOut=null;this.onBreak=null;
+    this.heatmap=new Map(); // cellKey → Map(ipId → visitCount)
+    this.pgFlash=[];        // [{x,y,z,type:'p'|'g',ttl}]
+  }
+
+  // Reset to initial state: one IP at origin facing east, tick=0, output cleared.
+  // Does NOT clear funge-space — load code before calling init().
+  init(){_uid=0;this.ips=[new IP()];this.deadIps=[];this.tick=0;this.halted=false;this.output='';}
+  // Wrap ip position to stay inside funge-space bounds after a move.
+  //
+  // Funge-98 wrapping rule: if an IP steps outside the bounding box,
+  // it re-enters from the opposite side along the same ray.
+  //
+  // Cardinal movement (only one axis non-zero): simple modulo per axis. O(1).
+  //
+  // Non-cardinal movement (diagonal/arbitrary delta): we can't modulo cleanly
+  // across multiple axes at once, so we walk BACKWARDS along the delta until
+  // we're about to leave bounds — that's the re-entry point. O(space size).
+  // This is spec-correct but only used for exotic deltas set by 'x'.
+  _wrap(ip){
+    const b=this.space.getBounds();
+    const an=this.allowNeg;
+    const x0=an?b.x0:Math.max(0,b.x0), x1=b.x1;
+    const y0=an?b.y0:Math.max(0,b.y0), y1=b.y1;
+    const z0=an?b.z0:Math.max(0,b.z0), z1=b.z1;
+
+    // Already inside — nothing to do
+    if(ip.x>=x0&&ip.x<=x1&&ip.y>=y0&&ip.y<=y1&&ip.z>=z0&&ip.z<=z1)return;
+
+    // Cardinal: fast modulo wrap on the single moving axis
+    if(ip.dy===0&&ip.dz===0){const w=x1-x0+1;ip.x=x0+((ip.x-x0)%w+w)%w;return;}
+    if(ip.dx===0&&ip.dz===0){const w=y1-y0+1;ip.y=y0+((ip.y-y0)%w+w)%w;return;}
+    if(ip.dx===0&&ip.dy===0){const w=z1-z0+1;ip.z=z0+((ip.z-z0)%w+w)%w;return;}
+
+    // Non-cardinal: back up until the step before us would be out of bounds
+    ip.x-=ip.dx;ip.y-=ip.dy;ip.z-=ip.dz;
+    let g=0;
+    while(g++<1e6){
+      const nx=ip.x-ip.dx, ny=ip.y-ip.dy, nz=ip.z-ip.dz;
+      if(nx<x0||nx>x1||ny<y0||ny>y1||nz<z0||nz>z1)break;
+      ip.x=nx;ip.y=ny;ip.z=nz;
+    }
+  }
+  // Move ip to its next instruction after execution.
+  //
+  // In normal (non-string) mode this means:
+  //   1. Take one step in the current delta direction, wrapping if needed.
+  //   2. Skip over spaces (char 32) — they are not instructions.
+  //   3. Skip over ; ... ; blocks — the semicolon pair acts as a comment.
+  //      The IP jumps to the cell AFTER the closing ;.
+  //
+  // In string mode we advance only one cell at a time so the caller can
+  // read each character individually (spaces are significant in strings).
+  //
+  // Note: _advance is NOT called when ip._skipAdvance is set (used by PAWS
+  // to let a timed delay expire before the IP resumes normal movement).
+  _advance(ip){
+    const b=this.space.getBounds();
+    const an=this.allowNeg;
+    const x0=an?b.x0:Math.max(0,b.x0), x1=b.x1;
+    const y0=an?b.y0:Math.max(0,b.y0), y1=b.y1;
+    const z0=an?b.z0:Math.max(0,b.z0), z1=b.z1;
+
+    // Inline wrap helper (same logic as _wrap, inlined to avoid repeated bounds lookup)
+    const w=(ip)=>{
+      if(ip.x>=x0&&ip.x<=x1&&ip.y>=y0&&ip.y<=y1&&ip.z>=z0&&ip.z<=z1)return;
+      if(ip.dy===0&&ip.dz===0){const s=x1-x0+1;ip.x=x0+((ip.x-x0)%s+s)%s;return;}
+      if(ip.dx===0&&ip.dz===0){const s=y1-y0+1;ip.y=y0+((ip.y-y0)%s+s)%s;return;}
+      if(ip.dx===0&&ip.dy===0){const s=z1-z0+1;ip.z=z0+((ip.z-z0)%s+s)%s;return;}
+      ip.x-=ip.dx;ip.y-=ip.dy;ip.z-=ip.dz;
+      let g=0;while(g++<1e6){const nx=ip.x-ip.dx,ny=ip.y-ip.dy,nz=ip.z-ip.dz;if(nx<x0||nx>x1||ny<y0||ny>y1||nz<z0||nz>z1)break;ip.x=nx;ip.y=ny;ip.z=nz;}
+    };
+
+    // Step forward one cell
+    ip.x+=ip.dx;ip.y+=ip.dy;ip.z+=ip.dz;w(ip);
+
+    // In string mode stop here — the next char is always the next instruction
+    if(ip.stringMode)return;
+
+    // Skip spaces and ; blocks
+    const S=this.space;let g=0;
+    while(g++<1e5){
+      const c=S.get(ip.x,ip.y,ip.z);
+      if(c===32){
+        // Space: keep moving
+        ip.x+=ip.dx;ip.y+=ip.dy;ip.z+=ip.dz;w(ip);
+      } else if(c===59){
+        // Opening ;: advance until we hit the closing ;, then one more step past it
+        let g2=0;
+        do{ip.x+=ip.dx;ip.y+=ip.dy;ip.z+=ip.dz;w(ip);if(g2++>1e5)break;}
+        while(S.get(ip.x,ip.y,ip.z)!==59);
+        ip.x+=ip.dx;ip.y+=ip.dy;ip.z+=ip.dz;w(ip);
+      } else break; // Found a real instruction
+    }
+  }
+  // Instructions that cause direction change: classify cause
+  static _dirCause(c){
+    // Direct cardinal/diagonal: ><^vhl↘↗↙↖⊕z⊖z and r
+    if([62,60,94,118,104,108].includes(c))return'cmd';
+    // x: set delta from stack
+    if(c===120)return'x';
+    // branch: |_m w
+    if([124,95,109,119].includes(c))return'branch';
+    // ? random
+    if(c===63)return'rand';
+    return null;
+  }
+  static _shouldTrace(c){
+    // Skip spaces and ;
+    return c!==32&&c!==59;
+  }
+  // ── step() — advance every live IP by one instruction ──────────
+  //
+  // Called once per "tick" from the UI run loop (or manually for step/walk).
+  //
+  // Structure:
+  //   Phase 1 — Breakpoint pre-pass:
+  //     Walk all IPs, check breakpoints BEFORE executing. If any BP fires
+  //     with act.break=true, pause the interpreter immediately. Breakpoints
+  //     are checked before tick++ so the displayed tick matches the paused state.
+  //
+  //   Phase 2 — Execute:
+  //     For each live IP: read instruction, execute it, record trace if enabled,
+  //     advance to next cell (unless _skipAdvance is set), collect forked IPs.
+  //
+  //   Phase 3 — Collect:
+  //     Replace this.ips with the next array (live IPs + newly forked IPs).
+  //     If no IPs survive and halt hasn't been triggered, halt now.
+  step(){
+    if(this.halted||this.paused)return;
+
+    // next[] collects IPs that survive this tick (including newly forked ones)
+    const next=[];
+
+    // ── Phase 1: Breakpoint pre-pass ─────────────────────────
+    // After a resume we skip one pre-pass to avoid immediately re-triggering
+    // the breakpoint we just unpaused from.
+    const skipBp=this._skipBpOnce;this._skipBpOnce=false;
+    for(const ip of this.ips){
+      if(!ip.alive)continue;
+      if(ip.dormant){continue;}
+      const c=this.space.get(ip.x,ip.y,ip.z);
+      const doTrace=(this.traceGlobal||ip.tracing)&&Interpreter._shouldTrace(c);
+      // Check every enabled BP against this IP's current position/state
+      let bpHit=null;
+      if(!skipBp)for(const bp of this.breakpoints){
+        if(!bp.enabled)continue;
+        if(bp.x!==ip.x||bp.y!==ip.y||bp.z!==ip.z)continue;
+        const{cond,act}=bp;
+        if(cond.vel&&(cond.dx!==ip.dx||cond.dy!==ip.dy||cond.dz!==ip.dz))continue;
+        if(cond.top!==null&&ip.toss.d[ip.toss.d.length-1]!==cond.top)continue;
+        if(cond.tick){const t=this.tick;if(cond.tick.op==='<'&&!(t<cond.tick.n))continue;if(cond.tick.op==='>'&&!(t>cond.tick.n))continue;if(cond.tick.op==='='&&t!==cond.tick.n)continue;}
+        bpHit=bp;break;
+      }
+      if(bpHit){
+        const{act}=bpHit;
+        if(act.inject){act.inject.split(',').forEach(s=>{const t=s.trim();if(t==='$'){ip.toss.pop();}else{const n=parseInt(t,10);if(!isNaN(n))ip.toss.push(n);}});}
+        if(act.trace){if(act.traceTarget==='all')this.ips.forEach(i=>i.tracing=act.traceOn);else ip.tracing=act.traceOn;}
+        if(act.break&&!act.logOnly){this.paused=true;this._skipBpOnce=true;if(this.onBreak)this.onBreak(ip,bpHit);}
+      }
+      if(this.paused){next.push(...this.ips.filter(i=>i.alive));break;}
+    }
+    if(this.paused)return;
+    // ── Phase 2: Execute ─────────────────────────────────────────
+    this.tick++;
+
+    // Age p/g flash overlays (each lives for 8 ticks)
+    this.pgFlash=this.pgFlash.filter(f=>{f.ttl--;return f.ttl>0;});
+
+    for(const ip of this.ips){
+      if(!ip.alive)continue;
+      if(ip._wakeup){ip._wakeup = false; ip.dormant = false}
+      if(ip.dormant){next.push(ip);continue;}
+
+      const c=this.space.get(ip.x,ip.y,ip.z);
+
+      // Record visit in heatmap: cellKey → Map(ipId → visitCount)
+      const hk=`${ip.x}|${ip.y}|${ip.z}`;
+      if(!this.heatmap.has(hk))this.heatmap.set(hk,new Map());
+      const ipMap=this.heatmap.get(hk);ipMap.set(ip.id,(ipMap.get(ip.id)||0)+1);
+
+      const doTrace=(this.traceGlobal||ip.tracing)&&Interpreter._shouldTrace(c);
+
+      // Snapshot delta and enable stack recording before execution (for trace diff)
+      let tracePre=null;
+      if(doTrace){
+        tracePre={ddx:ip.dx,ddy:ip.dy,ddz:ip.dz};
+        ip.toss._rec={popped:[],pushed:[]};
+      }
+
+      // ── Execute instruction ───────────────────────────────
+      if(ip.stringMode){
+        if(c===34){
+          // Closing " — exit string mode. Falls through to trace-post below.
+          ip.stringMode=false;
+        } else if(c===32){
+          // SGML-space rule (Funge-98 spec §6):
+          // A run of one or more spaces inside a string counts as a SINGLE space (32).
+          // Only one 32 is pushed regardless of how many consecutive spaces there are.
+          // This matches how spaces are skipped in normal mode — the program text
+          // can freely use multiple spaces for alignment without affecting string values.
+          ip.toss.push(32); // push exactly one space for the entire run
+          this._advance(ip);
+          let g=0;
+          while(this.space.get(ip.x,ip.y,ip.z)===32&&g++<1e5){
+            ip.x+=ip.dx;ip.y+=ip.dy;ip.z+=ip.dz;this._wrap(ip);
+          }
+          // Emit trace entry for the space push before continuing
+          if(tracePre){
+            const rec=ip.toss._rec||{popped:[],pushed:[]};ip.toss._rec=null;
+            ip.traceLog.push({tick:this.tick,ipId:ip.id,x:ip.x,y:ip.y,z:ip.z,code:c,popped:rec.popped,pushed:rec.pushed,dir:null,fullStack:null});
+            if(ip.traceLog.length>10000)ip.traceLog.shift();
+          }
+          if(ip.alive){
+            if(ip._fork){this._advance(ip._fork);next.push(ip._fork);ip._fork=null;}
+            next.push(ip);
+          }else this.deadIps.push(ip);
+          continue;
+        }
+        else{ip.toss.push(c);}
+      }else{
+        this.exec.run(c,ip);
+      }
+      if(ip._switchmode){
+        const _sp={91:93,93:91,123:125,125:123,40:41,41:40};
+        if(_sp[c]!==undefined) this.space.set(ip.x,ip.y,ip.z,_sp[c]);
+      }
+      // — Trace post —
+      if(tracePre){
+        const rec=ip.toss._rec||{popped:[],pushed:[]};
+        ip.toss._rec=null;
+        const entry={
+          tick:this.tick,ipId:ip.id,
+          x:ip.x,y:ip.y,z:ip.z,
+          code:c,
+          popped:rec.popped,pushed:rec.pushed,
+          dir:null,
+          fullStack:null
+        };
+        // Direction change?
+        if(ip.dx!==tracePre.ddx||ip.dy!==tracePre.ddy||ip.dz!==tracePre.ddz){
+          entry.dir={
+            from:{dx:tracePre.ddx,dy:tracePre.ddy,dz:tracePre.ddz},
+            to:{dx:ip.dx,dy:ip.dy,dz:ip.dz},
+            by:Interpreter._dirCause(c)||'?'
+          };
+        }
+        if(doTrace){
+          ip.traceLog.push(entry);
+          if(ip.traceLog.length>10000)ip.traceLog.shift();
+        }
+      }
+      // ── Advance and collect ──────────────────────────────────
+      if(ip.alive){
+        // _skipAdvance is set by PAWS (Q instruction) to hold the IP in place
+        // for one tick while a setTimeout fires to restore the delta, and by IIPC.
+        // to hold the IP in place entirely until it is activated by another IP.
+        if(ip._skipAdvance||ip.dormant){ip._skipAdvance=false;}else{this._advance(ip);}
+
+        // If this tick produced a fork (t instruction), advance the child
+        // IP past the t cell and add it to next tick's roster.
+        if(ip._fork){this._advance(ip._fork);next.push(ip._fork);ip._fork=null;}
+
+        next.push(ip);
+      }else{
+        this.deadIps.push(ip);
+      }
+    }
+
+    // ── Phase 3: Collect ─────────────────────────────────────
+    this.ips=next;
+
+    // If all IPs are dead and nothing explicitly halted (via q), halt now.
+    if(!next.length&&!this.halted){this.halted=true;if(this.onHalt)this.onHalt(0);}
+  }
+  // Append s to output and notify UI
+  emit(s){this.output+=s;if(this.onOut)this.onOut(s);}
+
+  // Read one character from input buffer, advancing position.
+  // Returns null (causing ~ to reflect) if the buffer is exhausted.
+  readChar(){if(this.inputPos>=this.inputBuf.length)return null;return this.inputBuf.charCodeAt(this.inputPos++);}
+
+  // Read the next integer from input, skipping non-numeric characters.
+  // Returns null (causing & to reflect) if no integer is found.
+  readInt(){
+    const s=this.inputBuf.substring(this.inputPos);
+    const m=s.match(/([+\-]?\d+)/);
+    if(!m){this.inputPos=this.inputBuf.length;return null;}
+    const idx=s.indexOf(m[0]);
+    this.inputPos+=idx+m[0].length;
+    return parseInt(m[0],10);
+  }
+
+  // Append a line of input (adds trailing newline for ~ to consume)
+  feedInput(s){this.inputBuf+=s+'\n';}
+
+  // Reset input buffer entirely
+  clearInput(){this.inputBuf='';this.inputPos=0;}
+
+  get inputRemaining(){return Math.max(0,this.inputBuf.length-this.inputPos);}
+  get inputPreview(){return this.inputBuf.slice(this.inputPos);}
+}
+
+/* ═══════════════════════════════════════════════════════════
+   THEMES
+   ═══════════════════════════════════════════════════════════ */

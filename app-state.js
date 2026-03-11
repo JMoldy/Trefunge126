@@ -146,11 +146,14 @@ let _traceViewerIpId=null;
 let findMatches=[],findIdx=0,findChar=null;
 let vx=0,vy=0,vz=0,cursorX=null,cursorY=null,cursorZ=null;
 let selSet=new Set(),blueprints=[];
+let _clipboard = null; // temporary copy/paste slot, not shown in blueprint panel
+let annotations = new Map(); // "x,y,z" → {note, color}
+let _gridFocused = false; // true when canvas has captured keyboard focus
 
 /* ═══════════════════════════════════════════════════════════
    PROGRAM TABS
    Per-tab: editSpace, interp, execMode, appMode, cursor/viewport,
-            selSet, undo, find, breakpoints, trace, I/O
+            selSet, annotations, undo, find, breakpoints, trace, I/O
    Shared: blueprints, cellSize, theme, negSpace, fungeDims
    ═══════════════════════════════════════════════════════════ */
 class Tab{
@@ -161,6 +164,7 @@ class Tab{
     this.cursorX=null;this.cursorY=null;this.cursorZ=null;
     this.vx=0;this.vy=0;this.vz=0;
     this.selSet=new Set();
+    this.annotations=new Map();
     this.undoStack=[];this.undoPtr=-1;this._pendingDeltas=null;
     this.findChar=null;this.findMatches=[];this.findIdx=0;
     this.breakpoints=[];this._bpNextId=0;
@@ -181,6 +185,7 @@ function _saveTab(i){
   t.cursorX=cursorX;t.cursorY=cursorY;t.cursorZ=cursorZ;
   t.vx=vx;t.vy=vy;t.vz=vz;
   t.selSet=selSet;
+  t.annotations=annotations;
   t.undoStack=undoStack;t.undoPtr=undoPtr;t._pendingDeltas=_pendingDeltas;
   t.findChar=findChar;t.findMatches=findMatches;t.findIdx=findIdx;
   t.breakpoints=breakpoints;t._bpNextId=_bpNextId;
@@ -195,6 +200,7 @@ function _loadTab(i){
   cursorX=t.cursorX;cursorY=t.cursorY;cursorZ=t.cursorZ;
   vx=t.vx;vy=t.vy;vz=t.vz;
   selSet=t.selSet;
+  annotations=t.annotations;
   undoStack=t.undoStack;undoPtr=t.undoPtr;_pendingDeltas=t._pendingDeltas;_burstTimer=null;
   findChar=t.findChar;findMatches=t.findMatches;findIdx=t.findIdx;
   breakpoints=t.breakpoints;_bpNextId=t._bpNextId;
@@ -224,7 +230,7 @@ function newTab(){
   // Prime globals from new tab
   editSpace=t.editSpace;interp=null;execMode='idle';appMode='edit';
   cursorX=null;cursorY=null;cursorZ=null;vx=0;vy=0;vz=0;
-  selSet=new Set();undoStack=[];undoPtr=-1;_pendingDeltas=null;_burstTimer=null;
+  selSet=new Set();annotations=new Map();undoStack=[];undoPtr=-1;_pendingDeltas=null;_burstTimer=null;
   findChar=null;findMatches=[];findIdx=0;
   breakpoints=[];_bpNextId=0;traceGlobal=false;_lastOutputLen=0;
   document.getElementById('inline').value='';
@@ -266,11 +272,14 @@ let showFlowGhost=false;
 let showHotpath=false;
 let hotpathIpColor=false;
 let showPgFlash=true;
-let _hoverCell=null;
+let _hoverCell=null;          // {hx, hy} of the cell currently under the mouse, or null
+let _hoverStart=null;         // timestamp (Date.now()) when hover over an annotated cell began,
+                              // used to delay the note tooltip until 2 seconds of hover
 let fungeDims=3; // 1=Unefunge, 2=Befunge, 3=Trefunge
 let negSpace=false; // allow negative funge-space coordinates in editor
 const panels={bp:{open:true,width:200},ascii:{open:false,width:270},ref:{open:false,width:250},opts:{open:false,width:230}};
 let cellSize=20,uiScale=1.15;
+let pointerLock = false; // whether pointer lock cursor mode is enabled
 let currentThemeKey='ocean';
 let TC={}; // canvas theme colors — set by applyTheme()
 
@@ -420,5 +429,7 @@ const STATE = {
   get autoDir(){ return autoDir; }, set autoDir(v){ autoDir=v; },
   get autoDirStringPaused(){ return autoDirStringPaused; }, set autoDirStringPaused(v){ autoDirStringPaused=v; },
   get autoDirSkipNext(){ return autoDirSkipNext; }, set autoDirSkipNext(v){ autoDirSkipNext=v; },
+  get gridFocused(){ return _gridFocused; },
+  set gridFocused(v){ _gridFocused = v; },
 };
 

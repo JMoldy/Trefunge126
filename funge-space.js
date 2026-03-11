@@ -1,25 +1,84 @@
 'use strict';
 /* ═══════════════════════════════════════════════════════════
-   FUNGE SPACE
+   FUNGE SPACE  (funge-space.js)
+   ═══════════════════════════════════════════════════════════
+
+   This file defines the three core data structures used by the
+   interpreter. Nothing here does any execution — it is purely
+   state and storage.
+
+   Classes (in dependency order):
+     FungeSpace  — the infinite integer grid that IS the program
+     Stack       — a single Funge stack (TOSS or one SOSS entry)
+     IP          — one Instruction Pointer and all its state
+
    ═══════════════════════════════════════════════════════════ */
+
+/* ───────────────────────────────────────────────────────────
+   FungeSpace
+   ───────────────────────────────────────────────────────────
+
+   Funge-space is an unbounded N-dimensional grid of integers.
+   Every cell not explicitly written has the value 32 (ASCII
+   space), which the spec calls the "ground state."
+
+   STORAGE — sparse Map
+   ────────────────────
+   Only non-space cells are stored. Keys are "x|y" (for z=0)
+   or "x|y|z"; values are integers. This gives:
+     • Unbounded space in any direction including negative
+     • O(1) per-cell get/set
+     • Compact memory — typical programs are mostly empty
+
+   Coordinates are coerced to integers (x|0) on write so
+   floating-point keys never silently accumulate.
+
+   BOUNDS CACHE  (_b)
+   ──────────────────
+   The interpreter needs the bounding box on every single step
+   (for wrapping and the y instruction). An O(n) scan on every
+   tick would be too slow, so we cache it in _b:
+     • set() with a non-space value expands _b if needed  O(1)
+     • set() with space (erase): only invalidates _b if the
+       deleted cell was on a boundary — interior erases cannot
+       shrink the bounding box
+     • If _b is null, getBounds() does a full O(n) rebuild
+   ─────────────────────────────────────────────────────────── */
 class FungeSpace{
-  constructor(){this.data=new Map();this._b=null;}
+  constructor(){
+    this.data=new Map(); // non-space cells: "x|y[|z]" → integer
+    this._b=null;        // cached bounding box, or null if stale
+  }
+
+  // Map key. Omits z component when z=0 to keep 2D programs compact.
   _k(x,y,z){return z===0?`${x|0}|${y|0}`:`${x|0}|${y|0}|${z|0}`}
+
+  // Read a cell. Returns 32 (space) for any unwritten cell.
   get(x,y,z){return this.data.get(this._k(x,y,z))??32}
+
+  // Write a cell. Writing 32 (space) deletes the entry, maintaining
+  // the invariant that only non-space cells are stored.
   set(x,y,z,v){
     v=v|0;const k=this._k(x,y,z);
     if(v===32){
       if(!this.data.has(k))return;
       this.data.delete(k);
-      // Only rescan if this cell was on a boundary edge
+      // Invalidate bounds cache only if the erased cell was on a boundary.
+      // Interior erases cannot shrink the bounding box.
       if(this._b){const b=this._b;if(x===b.x0||x===b.x1||y===b.y0||y===b.y1||z===b.z0||z===b.z1)this._b=null;}
     }else{
       this.data.set(k,v);
-      // Expand bounds if needed — no rescan necessary
-      if(!this._b){/* will be computed on next getBounds */}
+      // Expand cached bounds if needed — never needs a full rescan.
+      // If _b is null (stale after a boundary erase) leave it null;
+      // getBounds() will rebuild on next call.
+      if(!this._b){/* stale — will rebuild on next getBounds() */}
       else{const b=this._b;if(x<b.x0)b.x0=x;if(x>b.x1)b.x1=x;if(y<b.y0)b.y0=y;if(y>b.y1)b.y1=y;if(z<b.z0)b.z0=z;if(z>b.z1)b.z1=z;}
     }
   }
+
+  // Return {x0,x1,y0,y1,z0,z1} — the inclusive bounding box of all
+  // non-space cells. Uses cache when valid; O(n) rebuild otherwise.
+  // Empty space returns a degenerate box at the origin.
   getBounds(){
     if(this._b)return this._b;
     if(!this.data.size)return{x0:0,x1:0,y0:0,y1:0,z0:0,z1:0};
@@ -27,59 +86,239 @@ class FungeSpace{
     for(const k of this.data.keys()){const p=k.split('|').map(Number);const x=p[0],y=p[1],z=p[2]??0;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;if(z<z0)z0=z;if(z>z1)z1=z;}
     return this._b={x0,x1,y0,y1,z0,z1};
   }
+
+  // Load a program from a string.
+  // In 3D mode, form-feed (\f) separates z-planes. In 2D/1D mode,
+  // form-feeds are stripped. Trailing \r is stripped (Windows endings).
+  // Spaces and tabs are not stored — they are the ground state.
   load(src,dims=3){
     this.data.clear();this._b=null;
     const levels=dims>=3?src.split('\f'):[src.replace(/\f/g,'')];
     levels.forEach((lvl,z)=>{lvl.split('\n').map(l=>l.endsWith('\r')?l.slice(0,-1):l).forEach((line,y)=>{for(let x=0;x<line.length;x++){const c=line.charCodeAt(x);if(c!==32&&c!==9)this.data.set(this._k(x,y,z),c);}});});
-    // Build cache once after load
-    this.getBounds();
+    this.getBounds(); // pre-build bounds cache after load
   }
+
+  // Deep copy — bounds cache is copied too so the clone doesn't rescan.
   clone(){const f=new FungeSpace();f.data=new Map(this.data);f._b=this._b?{...this._b}:null;return f}
+
+  // Export as .b98 text. Non-printable cells become spaces (can't be
+  // represented in plain text). Z-planes separated by form-feed.
   exportB98(){
     if(!this.data.size)return'';
     const b=this.getBounds();const levels=[];
     for(let z=b.z0;z<=b.z1;z++){const rows=[];for(let y=b.y0;y<=b.y1;y++){let row='';for(let x=b.x0;x<=b.x1;x++){const c=this.get(x,y,z);row+=c>=32&&c<127?String.fromCharCode(c):' ';}rows.push(row.trimEnd());}levels.push(rows.join('\n'));}
     return levels.join('\f');
   }
+
+  // Export as JSON — preserves all cell values including non-printable
+  // ones that .b98 export would lose.
   exportJSON(){
-    const entries=[];for(const[k,v]of this.data){const[x,y,z]=k.split('|').map(Number);entries.push({x,y,z,v,ch:v>=32&&v<127?String.fromCharCode(v):null});}
+    const entries=[];
+    for(const[k,v]of this.data){
+      const p=k.split('|');
+      const x=Number(p[0]),y=Number(p[1]??0),z=Number(p[2]??0);
+      const e={x,v,ch:v>=32&&v<127?String.fromCharCode(v):null};
+      if(y!==0)e.y=y;
+      if(z!==0)e.z=z;
+      entries.push(e);
+    }
     return JSON.stringify({format:'trefunge98',cells:entries},null,2);
   }
 }
+/* ───────────────────────────────────────────────────────────
+   Stack
+   ───────────────────────────────────────────────────────────
+
+   A single Funge stack. Each IP has one active stack (TOSS —
+   Top Of Stack Stack) and zero or more saved stacks pushed by
+   the { instruction (SOSS entries, restored by }).
+
+   Storage: plain JS array (this.d), top-of-stack at the END.
+   pop() returns 0 on underflow — the spec requires this.
+
+   MODE fingerprint hooks
+   ──────────────────────
+   Two per-IP mode flags alter stack behaviour:
+     _invertmode  push goes to the BOTTOM (unshift instead of push)
+     _queuemode   pop comes from the BOTTOM (shift instead of pop)
+
+   These are checked via this._ip which is set to the owning IP
+   when the stack is first created (in IP constructor). Optional
+   chaining (?.) means cloned stacks without an IP link behave
+   normally — safe for SOSS entries.
+
+   Trace recorder (_rec)
+   ─────────────────────
+   When tracing is active, the interpreter sets _rec to an object
+   {popped:[], pushed:[]} before executing each instruction. push()
+   and pop() append to _rec while it is set, giving the trace system
+   a per-instruction stack diff without needing full snapshots.
+   _rec is cleared (set to null) after each instruction.
+   ─────────────────────────────────────────────────────────── */
 class Stack{
-  constructor(){this.d=[];this._rec=null;}
-  push(v){v=v|0;this.d.push(v);if(this._rec)this._rec.pushed.push(v);}
-  pop(){const v=this.d.length?this.d.pop():0;if(this._rec)this._rec.popped.push(v);return v;}
+  constructor(){
+    this.d=[];      // raw array, bottom at index 0, top at end
+    this._rec=null; // trace recorder; set by interpreter during traced instructions
+  }
+
+  push(v){
+    if(this._rec)this._rec.pushed.push(v);
+    if(this._ip?._invertmode) this.d.unshift(v); // MODE invertmode: push to bottom
+    else this.d.push(v);
+  }
+
+  pop(){
+    let v;
+    if(this._ip?._queuemode) v=this.d.length?this.d.shift():0; // MODE queuemode: pop from bottom
+    else v=this.d.length?this.d.pop():0; // spec: underflow yields 0
+    if(this._rec)this._rec.popped.push(v);
+    return v;
+  }
+
   get len(){return this.d.length}
+
+  // Shallow copy — _ip is NOT copied. The clone is an independent
+  // stack used for SOSS entries and fork().
   clone(){const s=new Stack();s.d=[...this.d];return s}
+
+  // Used by popStr (fingerprints.js) to locate the null terminator.
   lastIndexOf(v){return this.d.lastIndexOf(v);}
 }
-let _uid=0;
+
+/* ───────────────────────────────────────────────────────────
+   IP  (Instruction Pointer)
+   ───────────────────────────────────────────────────────────
+
+   One IP = one concurrent thread of execution. Multiple IPs
+   can run simultaneously, created by the 't' instruction.
+
+   POSITION AND MOVEMENT
+   ─────────────────────
+   x, y, z    current cell coordinates
+   dx, dy, dz delta (direction vector). Normally a cardinal unit
+              vector, but 'x' can set any arbitrary value.
+              Default (1,0,0) = east = rightward.
+
+   STACK SYSTEM
+   ────────────
+   Funge-98 uses a stack-of-stacks:
+     toss        the currently active stack (Top Of Stack Stack)
+     soss        array of saved stacks; bottom at index 0
+     sx, sy, sz  storage offset — added to all g/p coordinates
+
+   '{' pushes toss onto soss and creates a new empty toss.
+   '}' restores the previous toss from soss.
+
+   FINGERPRINT SYSTEM
+   ──────────────────
+   Each letter A–Z can be "loaded" with a handler from a
+   fingerprint. Multiple fingerprints can load the same letter;
+   they stack, and unloading pops the top handler.
+
+     fp        Map: charCode → handler array (oldest at index 0)
+     fpCache   Array[26]: the current top handler for each letter,
+               or null if nothing is loaded for that letter.
+
+   fpCache is the fast path: run() checks fpCache[code-65] with
+   a single array lookup. '(' and ')' keep cache in sync with fp.
+
+   When 't' forks an IP, the child gets a deep copy of fp and
+   fpCache so it inherits all loaded fingerprints independently.
+
+   MODE FLAGS  (set by the MODE fingerprint)
+   ──────────────────────────────────────────
+   _hovermode   direction instructions ADD to delta instead of
+                setting it absolutely (relative turning)
+   _invertmode  push goes to the bottom of the stack (Stack hook)
+   _queuemode   pop comes from the bottom of the stack (Stack hook)
+   _switchmode  '['/']', '{'/'}', '('/')' overwrite themselves
+                with their partner instruction when executed
+
+   IIPC / DORMANCY
+   ────────────────
+   parent    id of the IP that forked this one (-1 = root IP)
+   dormant   if true, IP is suspended (IIPC D instruction) and
+             skips execution each tick until woken
+   _wakeup   flag set by another IP (IIPC P or G) to wake this
+             IP on the next tick; avoids phase-ordering issues
+             where the waking IP executes before the sleeping one
+
+   TRACING
+   ───────
+   tracing    if true, this IP writes a trace entry every tick
+   traceLog   ring buffer capped at 10000 entries
+   ─────────────────────────────────────────────────────────── */
+let _uid=0; // monotonically increasing IP id; reset to 0 by Interpreter.init()
 class IP{
   constructor(){
-    this.id=_uid++;this.x=0;this.y=0;this.z=0;this.dx=1;this.dy=0;this.dz=0;
-    this.toss=new Stack();this.soss=[];this.sx=0;this.sy=0;this.sz=0;
-    this.stringMode=false;this.alive=true;this._fork=null;
-    this.rotAxis={x:0,y:0,z:1}; // rotation axis for [ and ]
-    this.hue=Math.floor(Math.random()*360);this.color=`hsl(${this.hue},80%,68%)`;
-    this.fp=new Map();          // per-IP fingerprint handler stacks
-    this.fpCache=new Array(26).fill(null); // A-Z fast cache: current top handler or null
-    this.tracing=false;         // per-IP trace enabled
-    this.traceLog=[];           // ring buffer of trace entries
-    this.parent = -1            // for setting up IIPC fingerprint
-    this.dormant = false        // ditto
+    // Identity
+    this.id=_uid++;
+
+    // Position and direction
+    this.x=0;this.y=0;this.z=0;
+    this.dx=1;this.dy=0;this.dz=0; // default: moving east
+
+    // Stack system
+    this.toss=new Stack();  // active stack
+    this.soss=[];           // saved stacks (bottom of stack-stack at index 0)
+    this.sx=0;this.sy=0;this.sz=0; // storage offset for g/p
+
+    // Execution state
+    this.stringMode=false;  // true while inside "..." — chars pushed not executed
+    this.alive=true;        // set false by @ or q; IP removed at end of tick
+    this._fork=null;        // set to new child IP by 't'; collected end of tick
+
+    // 3D rotation axis for [ and ] (default z-axis = standard 2D left/right turn)
+    this.rotAxis={x:0,y:0,z:1};
+
+    // Visual identity used by the IDE renderer
+    this.hue=Math.floor(Math.random()*360);
+    this.color=`hsl(${this.hue},80%,68%)`;
+
+    // Fingerprint handler stacks (per-IP, not shared)
+    this.fp=new Map();                     // charCode → stack of handlers
+    this.fpCache=new Array(26).fill(null); // fast path: A-Z current handler or null
+
+    // Tracing
+    this.tracing=false;
+    this.traceLog=[];
+
+    // IIPC inter-IP communication
+    this.parent=-1;       // id of parent IP (-1 = no parent, this is root)
+    this.dormant=false;   // suspended by IIPC D; woken by P or G from another IP
+
+    // MODE fingerprint flags
+    this._hovermode =false; // H: direction instructions modify delta relatively
+    this._invertmode=false; // I: push goes to bottom of stack (see Stack.push)
+    this._queuemode =false; // Q: pop comes from bottom of stack (see Stack.pop)
+    this._switchmode=false; // S: paired bracket instructions swap themselves on execute
+
+    // Link toss to this IP so Stack.push/pop can read mode flags
+    this.toss._ip=this;
   }
+
+  // Create a child IP for the 't' (split/fork) instruction.
+  //
+  // Child starts at the same position as the parent but moves in the
+  // OPPOSITE direction (reversed delta). It inherits a full copy of
+  // the parent's stacks, storage offset, fingerprints, rotation axis,
+  // and trace state.
+  //
+  // Child does NOT inherit: dormancy, _wakeup, _fork, _skipAdvance —
+  // those are transient per-tick state that belongs only to the parent.
   fork(){
     const c=new IP();
-    c.parent = this.id;
+    c.parent=this.id;
     c.x=this.x;c.y=this.y;c.z=this.z;
-    c.dx=-this.dx;c.dy=-this.dy;c.dz=-this.dz;
-    c.toss=this.toss.clone();c.soss=this.soss.map(s=>s.clone());
+    c.dx=-this.dx;c.dy=-this.dy;c.dz=-this.dz; // reversed delta
+    c.toss=this.toss.clone();
+    c.soss=this.soss.map(s=>s.clone());
     c.sx=this.sx;c.sy=this.sy;c.sz=this.sz;
-    // Deep-copy per-IP fingerprint stacks and cache
+    // Deep-copy fingerprint stacks so child can load/unload independently
     this.fp.forEach((stk,k)=>c.fp.set(k,[...stk]));
     c.fpCache=this.fpCache.slice();
-    c.rotAxis={...this.rotAxis}; // child inherits rotation axis
+    c.rotAxis={...this.rotAxis};
+    // Copy 3D orientation vectors if present (used by 3DSP or similar)
     if(this._fwd){c._fwd={...this._fwd};c._up={...this._up};c._right={...this._right};}
     c.tracing=this.tracing;
     return c;

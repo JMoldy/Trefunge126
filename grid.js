@@ -69,6 +69,8 @@ function drawGrid(){
       // Breakpoint marker
       const hasBp=breakpoints.some(bp=>bp.x===x&&bp.y===y&&bp.z===z&&bp.enabled);
       if(hasBp){ctx.fillStyle='rgba(255,60,60,0.85)';ctx.beginPath();ctx.arc(px+sx+5,py+sy+CELL-5,3.5,0,Math.PI*2);ctx.fill();}
+      const hasNote=annotations.has(`${x},${y},${z}`);
+      if(hasNote){const nc=annotations.get(`${x},${y},${z}`).color;ctx.fillStyle=nc;ctx.beginPath();ctx.moveTo(px+sx+CELL-6,py+sy+1);ctx.lineTo(px+sx+CELL-1,py+sy+1);ctx.lineTo(px+sx+CELL-1,py+sy+6);ctx.closePath();ctx.fill();}
       // Current find match indicator
       if(isFindMatch&&findMatches.length>0&&findMatches[findIdx]===`${x},${y},${z}`){
         ctx.strokeStyle='rgba(255,180,0,1)';ctx.lineWidth=2;ctx.strokeRect(px+sx+1,py+sy+1,CELL-2,CELL-2);ctx.lineWidth=1;
@@ -308,7 +310,64 @@ function drawGrid(){
     }
   }
 }
+// ── Context menu ─────────────────────────────────────────────────
+const ctxMenu = document.getElementById('ctxmenu');
+let _ctxCell = null; // {x,y,z} of the cell that was right-clicked
 
+function showCtxMenu(e) {
+  const {cx, cy} = canvasCell(e);
+  if (cx === null) return;
+  _ctxCell = {x: cx, y: cy, z: vz};
+  ctxMenu.innerHTML = '<div style="padding:2px 10px;color:var(--text-muted);font-size:0.78em">'+cx+','+cy+','+vz+'</div><hr style="border-color:var(--border);margin:3px 0">';
+  // items  go here
+  ctxMenu.innerHTML = '<div style="padding:2px 10px;color:var(--text-muted);font-size:0.78em">'+cx+','+cy+','+vz+'</div><hr style="border-color:var(--border);margin:3px 0">';
+  ctxItem('Add/Edit Note  Ctrl+M', () => openNoteEditor(_ctxCell.x, _ctxCell.y, _ctxCell.z));
+  ctxItem('Toggle Breakpoint  Ctrl+B', () => toggleBreakpoint(_ctxCell.x, _ctxCell.y, _ctxCell.z));
+  ctxItem('Edit Breakpoint  Ctrl+⇧B', () => {
+    const bp=breakpoints.find(b=>b.x===_ctxCell.x&&b.y===_ctxCell.y&&b.z===_ctxCell.z);
+    if(bp)openBpConfig(bp);
+  });
+  if(selSet.size>1){
+    ctxMenu.appendChild(Object.assign(document.createElement('hr'),{style:'border-color:var(--border);margin:3px 0'}));
+    ctxItem('Copy Selection  Ctrl+C',()=>copySelection());
+    ctxItem('Cut Selection  Ctrl+X',()=>{copySelection();deleteSelection();});
+    ctxItem('Delete Selection  Del',()=>deleteSelection());
+  }
+  if(_clipboard){
+    ctxMenu.appendChild(Object.assign(document.createElement('hr'),{style:'border-color:var(--border);margin:3px 0'}));
+    ctxItem('Paste  Ctrl+V',()=>pasteLastBlueprint());
+  }
+  ctxMenu.style.display = 'block';
+  // keep menu inside window
+  const mw = 160, mh = ctxMenu.offsetHeight;
+  ctxMenu.style.left = Math.min(e.clientX, window.innerWidth  - mw) + 'px';
+  ctxMenu.style.top  = Math.min(e.clientY, window.innerHeight - mh) + 'px';
+  e.preventDefault();
+}
+
+function hideCtxMenu() {
+  ctxMenu.style.display = 'none';
+  _ctxCell = null;
+}
+
+// helper to add an item
+function ctxItem(label, fn, danger=false) {
+  const d = document.createElement('div');
+  d.style.cssText = 'padding:4px 14px;cursor:pointer;color:'+(danger?'var(--danger-text)':'var(--text)')+';white-space:nowrap';
+  d.textContent = label;
+  d.onmouseenter = () => d.style.background = 'var(--btn-hover)';
+  d.onmouseleave = () => d.style.background = '';
+  d.onclick = () => { hideCtxMenu(); fn(); };
+  ctxMenu.appendChild(d);
+}
+
+canvas.addEventListener('contextmenu', showCtxMenu);
+document.addEventListener('mousedown', e => {
+  if (!ctxMenu.contains(e.target)) hideCtxMenu();
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') hideCtxMenu();
+});
 
 /* canvas input */
 let dragAnchor=null;
@@ -340,9 +399,46 @@ canvas.addEventListener('dblclick',e=>{
   vy=Math.max(negSpace?-1e9:0,cy-Math.floor(rows/2));
   refresh();
 });
+canvas.addEventListener('click',()=>{
+  _gridFocused=true;canvas.focus();
+  if(document.getElementById('chkPointerLock')?.checked)canvas.requestPointerLock();
+});
+canvas.addEventListener('blur',()=>{_gridFocused=false;});
+// ── Pointer lock + custom cursor ─────────────────────────
+
+document.addEventListener('pointerlockchange', () => {
+  if(document.pointerLockElement === canvas) {
+    canvas.style.cursor = 'none';
+  } else {
+    canvas.style.cursor = '';
+    // reset to center so it doesn't jump on re-lock
+    _plX = canvas.width/2;
+    _plY = canvas.height/2;
+  }
+});
+
+canvas.addEventListener('mousemove', e => {
+  if(document.pointerLockElement === canvas) {
+    _plX = Math.max(0, Math.min(canvas.width,  _plX + e.movementX));
+    _plY = Math.max(0, Math.min(canvas.height, _plY + e.movementY));
+  } else {
+    const r = canvas.getBoundingClientRect();
+    _plX = (e.clientX - r.left) / uiScale;
+    _plY = (e.clientY - r.top)  / uiScale;
+  }
+});
+
 // Tooltip for non-printing characters + flow ghost hover tracking
 const _tt=document.getElementById('celltooltip');
 canvas.addEventListener('mousemove',e=>{
+  if(document.pointerLockElement===canvas){
+    _plX=Math.max(0,Math.min(canvas.width,_plX+e.movementX));
+    _plY=Math.max(0,Math.min(canvas.height,_plY+e.movementY));
+  }else{
+    const r=canvas.getBoundingClientRect();
+    _plX=(e.clientX-r.left)/uiScale;
+    _plY=(e.clientY-r.top)/uiScale;
+  }
   const{cx,cy}=canvasCell(e);
   if(cx==null){_tt.style.display='none';if(_hoverCell){_hoverCell=null;if(showFlowGhost)drawGrid();}return;}
   // Update hover cell for flow ghost
@@ -353,18 +449,31 @@ canvas.addEventListener('mousemove',e=>{
   }
   const S=appMode==='run'&&interp?interp.space:editSpace;
   const c=S.get(cx,cy,vz);
-  if(c!==32&&(c<32||c===127||c>127)){
+  const annot=annotations.get(`${cx},${cy},${vz}`);
+  if(annot&&_hoverStart===null)_hoverStart=Date.now();
+  if(!annot)_hoverStart=null;
+  if(annot&&(Date.now()-_hoverStart)>2000){
+    _tt.textContent=annot.note;
+    _tt.style.borderLeft=`3px solid ${annot.color}`;
+    _tt.style.display='block';
+    _tt.style.left=(e.clientX+14)+'px';
+    _tt.style.top=(e.clientY-8)+'px';
+  }else if(c!==32&&(c<32||c===127||c>127)){
     const name=c<32?` ${CTRL_NAMES[c]}`:c===127?' DEL':c>127?` (ext)`:'';
     _tt.textContent=`(${cx},${cy}) #${c}${name}`;
+    _tt.style.borderLeft='';
     _tt.style.display='block';
     _tt.style.left=(e.clientX+14)+'px';
     _tt.style.top=(e.clientY-8)+'px';
   }else{_tt.style.display='none';}
 });
 canvas.addEventListener('mouseleave',()=>{_tt.style.display='none';if(_hoverCell){_hoverCell=null;if(showFlowGhost)drawGrid();}});
-canvas.addEventListener('keydown',e=>{
+document.addEventListener('keydown',e=>{
+  if(!_gridFocused)return;
+  e.preventDefault();
+  e.stopPropagation();
   if(appMode!=='edit'||cursorX===null)return;
-  // Ctrl/Cmd shortcuts — handle before preventDefault
+  if(e.ctrlKey&&e.key==='Escape'){_gridFocused=false;canvas.blur();return;}
   if(e.ctrlKey||e.metaKey){
     if(e.key==='z'&&!e.shiftKey){doUndo();e.preventDefault();return;}
     if(e.key==='y'||e.key==='Z'){doRedo();e.preventDefault();return;}
@@ -374,8 +483,8 @@ canvas.addEventListener('keydown',e=>{
     if(e.key==='f'||e.key==='F'){openFindBar();e.preventDefault();return;}
     if((e.key==='b'||e.key==='B')&&!e.shiftKey){if(cursorX!==null)toggleBreakpoint(cursorX,cursorY,cursorZ);e.preventDefault();return;}
     if((e.key==='b'||e.key==='B')&&e.shiftKey){if(cursorX!==null){const bp=breakpoints.find(b=>b.x===cursorX&&b.y===cursorY&&b.z===cursorZ);if(bp)openBpConfig(bp);}e.preventDefault();return;}
+    if(e.key==='m'||e.key==='M'){if(cursorX!==null)openNoteEditor(cursorX,cursorY,cursorZ);e.preventDefault();return;}
   }
-  e.preventDefault();
   const x=cursorX,y=cursorY,z=cursorZ;
   switch(e.key){
     case 'Escape':_flushBurst();cursorX=null;break;
@@ -424,4 +533,37 @@ function pasteCharAtCursor(code){
   }
   refresh();
 }
-
+// ── Custom cursor ─────────────────────────────────────────
+  if(document.getElementById('chkPointerLock')?.checked) {
+    const cx = _plX, cy = _plY;
+    const isRun = appMode === 'run';
+    const color = isRun ? TC.accent || '#4488ff' : '#ffffff';
+    const size = 12;
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.5;
+    ctx.globalAlpha = 0.85;
+    // crosshair lines
+    ctx.beginPath();
+    ctx.moveTo(cx - size, cy); ctx.lineTo(cx - 3, cy);
+    ctx.moveTo(cx + 3,    cy); ctx.lineTo(cx + size, cy);
+    ctx.moveTo(cx, cy - size); ctx.lineTo(cx, cy - 3);
+    ctx.moveTo(cx, cy + 3);    ctx.lineTo(cx, cy + size);
+    ctx.stroke();
+    // center dot
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 1.5, 0, Math.PI*2);
+    ctx.fill();
+    // edit mode: small square bracket corners
+    if(!isRun) {
+      const b = 5;
+      ctx.beginPath();
+      ctx.moveTo(cx-size, cy-b); ctx.lineTo(cx-size, cy-size); ctx.lineTo(cx-b, cy-size);
+      ctx.moveTo(cx+b, cy-size); ctx.lineTo(cx+size, cy-size); ctx.lineTo(cx+size, cy-b);
+      ctx.moveTo(cx-size, cy+b); ctx.lineTo(cx-size, cy+size); ctx.lineTo(cx-b, cy+size);
+      ctx.moveTo(cx+b, cy+size); ctx.lineTo(cx+size, cy+size); ctx.lineTo(cx+size, cy+b);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }

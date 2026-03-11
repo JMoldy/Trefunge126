@@ -9,14 +9,13 @@
    P  ( n -- )     Pen down if n!=0, up if 0
    C  ( n -- )     Set color (0xRRGGBB)
    W  ( n -- )     Set pen width
-   N  ( y x -- )   Teleport to (x,y)
+   T  ( y x -- )   Teleport to (x,y)
    D  ( n -- )     Show panel if n!=0, hide if 0
    E  ( -- n )     Query pen (1=down, 0=up)
    A  ( -- n )     Query heading (degrees)
    Q  ( -- y x )   Query position (push y then x)
    U  ( -- 0 0 0 0 ) Bounds (stub)
    I  ( -- )       Print (no-op)
-   T  ( -- )       Multi-turtle (reflects, unsupported)
    X  ( -- )       Clear canvas and reset state */
 FP_REGISTRY.push(function(libs) {
   let tx = 0, ty = 0, th = 0;

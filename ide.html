@@ -162,6 +162,7 @@ canvas.bpcanvas{display:block;margin:3px 0;border:1px solid var(--border);max-he
 [data-theme="win98"] .rhandle{width:4px;background:#888}
 [data-theme="win98"] .theme-btn{border-radius:0;border-style:outset;border-width:2px;border-color:#dfdfdf}
 [data-theme="win98"] .theme-btn.active{border-style:inset}
+
 /* ── Find/Jump bar ── */
 #findbar{display:none;align-items:center;gap:5px;padding:3px 8px;background:var(--bg2);
   border-bottom:1px solid var(--border);font-size:0.8em;flex-shrink:0;flex-wrap:wrap}
@@ -170,6 +171,7 @@ canvas.bpcanvas{display:block;margin:3px 0;border:1px solid var(--border);max-he
   padding:2px 6px;border-radius:3px;width:90px;font-family:monospace}
 #findbar input[type=text]:focus{outline:1px solid var(--accent)}
 #findMatchCount{color:var(--text-muted);font-size:0.85em;min-width:60px}
+
 /* ── Trace viewer panel ── */
 #traceViewer{display:none;position:fixed;background:var(--bg1);border:1px solid var(--accent);
   border-radius:4px;z-index:7500;box-shadow:0 4px 24px rgba(0,0,0,0.6);
@@ -186,6 +188,7 @@ canvas.bpcanvas{display:block;margin:3px 0;border:1px solid var(--border);max-he
   color:var(--text-dim);white-space:nowrap}
 #traceTable tr:hover td{background:var(--bg2)}
 .trc-pop{color:#f88}.trc-push{color:#8f8}.trc-dir{color:#fa8}.trc-full{color:var(--ref-char);font-style:italic}
+
 /* ── Breakpoint config popup ── */
 #bpConfig{display:none;position:fixed;background:var(--bg2);border:1px solid var(--accent);
   border-radius:4px;padding:12px;z-index:9000;width:310px;box-shadow:0 4px 20px rgba(0,0,0,0.6)}
@@ -198,26 +201,24 @@ canvas.bpcanvas{display:block;margin:3px 0;border:1px solid var(--border);max-he
   padding:2px 4px;border-radius:3px;font-size:0.85em}
 .bpcfg-section{border-top:1px solid var(--border);margin-top:8px;padding-top:5px;
   font-size:0.72em;color:var(--text-muted);margin-bottom:3px}
-/* ── Trace dump modal ── */
 
-/* ── TURT panel ── */
-#turtPanel{display:none;position:fixed;background:var(--bg1);border:1px solid var(--accent);
-  border-radius:4px;z-index:7400;box-shadow:0 4px 24px rgba(0,0,0,0.6);flex-direction:column;
-  top:60px;right:20px;width:520px;max-width:96vw;}
-#turtPanel.open{display:flex}
-#turtHdr{display:flex;align-items:center;gap:6px;padding:6px 10px;
-  background:var(--bg2);border-bottom:1px solid var(--border);cursor:move;flex-shrink:0;user-select:none}
-#turtHdr span{flex:1;font-size:0.85em;font-weight:bold;color:var(--text-dim)}
-#turtCanvas{display:block;background:#000;width:100%;image-rendering:pixelated}
-#turtControls{display:flex;gap:6px;padding:5px 8px;background:var(--bg2);
-  border-top:1px solid var(--border);align-items:center;font-size:0.78em;flex-shrink:0}
-#traceDumpModal{display:none;position:fixed;inset:0;background:rgba(0,0,0,0.6);z-index:10500;
-  align-items:center;justify-content:center}
+/* In-line note boxes */
+#noteModal.open{display:flex}
+.note-color-swatch.active{border-color:var(--text) !important}
+.note-color-swatch:hover{opacity:0.8}
+#ctxmenu{display:none;position:fixed;z-index:9999;background:var(--bg1);border:1px solid var(--border);
+  border-radius:var(--btn-radius,3px);min-width:160px;box-shadow:0 4px 16px rgba(0,0,0,0.4);padding:3px 0;font-size:0.82em}
+[data-theme="win98"] #ctxmenu{border-width:2px;border-style:outset}
+[data-theme="win98"] #ctxmenu hr{border-style:inset;border-width:1px}
+
+/* ── Trace dump modal ── */
+#traceDumpModal{display:none;position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:8000;align-items:center;justify-content:center}
 #traceDumpModal.open{display:flex}
-#traceDumpBox{background:var(--bg2);border:1px solid var(--border);border-radius:4px;
-  padding:14px;width:480px;max-width:92vw;display:flex;flex-direction:column;gap:8px}
-#traceDumpTA{width:100%;height:220px;resize:vertical;background:var(--input-bg);border:1px solid var(--border);
-  color:var(--text);font-family:monospace;font-size:0.78em;padding:6px;border-radius:3px;box-sizing:border-box}
+#traceDumpInner{background:var(--bg1);border:1px solid var(--border);border-radius:4px;
+  padding:14px;width:560px;max-width:96vw;max-height:80vh;display:flex;flex-direction:column;gap:8px}
+#traceDumpTA{flex:1;min-height:200px;background:var(--input-bg);border:1px solid var(--border);
+  color:var(--text);font-family:monospace;font-size:0.78em;padding:6px;resize:vertical}
+
 /* ── Program tab bar ── */
 #programtabbar{display:flex;align-items:stretch;background:var(--bg0);border-bottom:1px solid var(--border);overflow-x:auto;flex-shrink:0;min-height:26px}
 .ptab{display:flex;align-items:center;gap:5px;padding:2px 10px 2px 8px;font-size:0.78em;cursor:pointer;border-right:1px solid var(--border);color:var(--text-muted);white-space:nowrap;user-select:none;min-width:0}
@@ -371,6 +372,7 @@ canvas.bpcanvas{display:block;margin:3px 0;border:1px solid var(--border);max-he
               <button class="small" id="btnBPPaste" title="Paste text as blueprint">📝</button>
               <button class="small" id="btnBPImport" title="Import blueprints">⬇</button>
               <button class="small" id="btnBPExport" title="Export blueprints">⬆</button>
+              <button class="small" title="Close panel" onclick="togglePanel('bp')">✕</button>
               <input id="bpFileInput" type="file" accept=".json" style="display:none"/>
             </span>
           </div>
@@ -380,21 +382,27 @@ canvas.bpcanvas{display:block;margin:3px 0;border:1px solid var(--border);max-he
       <div class="rpanelwrap" id="wrap-ascii">
         <div class="rhandle" id="handle-ascii"></div>
         <div class="rpanel closed" id="panel-ascii" style="width:270px">
-          <div class="phdr">📊 ASCII Chart</div>
+          <div class="phdr">📊 ASCII Chart
+          <button class="small" title="Close panel" onclick="togglePanel('ascii')">✕</button>
+          </div>
           <div id="asciicontent"></div>
         </div>
       </div>
       <div class="rpanelwrap" id="wrap-ref">
         <div class="rhandle" id="handle-ref"></div>
         <div class="rpanel closed" id="panel-ref" style="width:250px">
-          <div class="phdr">📖 Quick Ref</div>
+          <div class="phdr">📖 Quick Ref
+          <button class="small" title="Close panel" onclick="togglePanel('ref')">✕</button>
+          </div>
           <div id="refcontent"></div>
         </div>
       </div>
       <div class="rpanelwrap" id="wrap-opts">
         <div class="rhandle" id="handle-opts"></div>
         <div class="rpanel closed" id="panel-opts" style="width:230px">
-          <div class="phdr">⚙ Options</div>
+          <div class="phdr">⚙ Options
+          <button class="small" title="Close panel" onclick="togglePanel('opts')">✕</button>
+          </div>
           <div id="optscontent">
             <div class="ref-section">
               <div class="ref-title">Fungeoid</div>
@@ -437,9 +445,16 @@ canvas.bpcanvas{display:block;margin:3px 0;border:1px solid var(--border);max-he
                 <input type="checkbox" id="chkAutoSwitchChars" style="cursor:pointer;accent-color:var(--accent)" checked/>
                 <span class="opt-label" style="min-width:unset">Auto-switch direction chars</span>
               </label>
-              <div class="opt-note">In XZ or YZ view, remaps direction characters (<b>&gt; &lt; v ^ h l</b>) to show where they visually point on the current plane. Display only — underlying data is unchanged.</div>
+            <div class="opt-note">In XZ or YZ view, remaps direction characters (<b>&gt; &lt; v ^ h l</b>) to show where they visually point on the current plane. Display only — underlying data is unchanged.</div>
             </div>
             <div class="ref-section">
+             <div class="ref-title">Input</div>
+            <label class="opt-row" style="cursor:pointer;gap:8px">
+              <input type="checkbox" id="chkPointerLock" style="cursor:pointer;accent-color:var(--accent)"/>
+              <span class="opt-label" style="min-width:unset">🎮 Pointer lock cursor</span>
+            </label>
+            <div class="opt-note">Captures the mouse to the canvas and draws a custom crosshair. Changes appearance based on edit/run mode. Click canvas to lock, Ctrl+Escape to release.</div>
+            </div>
               <div class="ref-title">UI Scale</div>
               <div class="opt-row">
                 <span class="opt-label">Scale</span>
@@ -482,7 +497,6 @@ canvas.bpcanvas{display:block;margin:3px 0;border:1px solid var(--border);max-he
         <div class="vtab"      id="tab-opts"  onclick="togglePanel('opts')"> <span>⚙ Options</span></div>
       </div>
     </div>
-  </div>
 
   <div id="bottom">
     <div id="bottomhandle"></div>
@@ -522,6 +536,29 @@ canvas.bpcanvas{display:block;margin:3px 0;border:1px solid var(--border);max-he
     </div>
   </div>
 </div>
+
+<div id="noteModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:9000;align-items:center;justify-content:center">
+  <div style="background:var(--bg1);border:1px solid var(--border);border-radius:var(--btn-radius,3px);padding:14px;width:300px;display:flex;flex-direction:column;gap:8px">
+    <div style="font-size:0.82em;font-weight:bold;color:var(--text-dim)">Cell Note</div>
+    <textarea id="noteTA" rows="4" placeholder="Note…" style="background:var(--input-bg);border:1px solid var(--border);color:var(--text);font-family:inherit;font-size:0.82em;padding:4px 6px;border-radius:3px;resize:vertical"></textarea>
+    <div style="display:flex;gap:5px;flex-wrap:wrap">
+      <div class="note-color-swatch" data-color="#f0c040" title="Note"       style="width:18px;height:18px;border-radius:3px;background:#f0c040;cursor:pointer;border:2px solid transparent"></div>
+      <div class="note-color-swatch" data-color="#f08030" title="Warning"    style="width:18px;height:18px;border-radius:3px;background:#f08030;cursor:pointer;border:2px solid transparent"></div>
+      <div class="note-color-swatch" data-color="#e04040" title="Bug"        style="width:18px;height:18px;border-radius:3px;background:#e04040;cursor:pointer;border:2px solid transparent"></div>
+      <div class="note-color-swatch" data-color="#44cc88" title="Entry"      style="width:18px;height:18px;border-radius:3px;background:#44cc88;cursor:pointer;border:2px solid transparent"></div>
+      <div class="note-color-swatch" data-color="#4488ff" title="Data"       style="width:18px;height:18px;border-radius:3px;background:#4488ff;cursor:pointer;border:2px solid transparent"></div>
+      <div class="note-color-swatch" data-color="#aa66ff" title="Fingerprint" style="width:18px;height:18px;border-radius:3px;background:#aa66ff;cursor:pointer;border:2px solid transparent"></div>
+      <div class="note-color-swatch" data-color="#33cccc" title="Todo"       style="width:18px;height:18px;border-radius:3px;background:#33cccc;cursor:pointer;border:2px solid transparent"></div>
+      <div class="note-color-swatch" data-color="#888899" title="Dead"       style="width:18px;height:18px;border-radius:3px;background:#888899;cursor:pointer;border:2px solid transparent"></div>
+    </div>
+    <div style="display:flex;gap:6px;justify-content:flex-end">
+      <button id="btnNoteDelete" class="small danger">Delete</button>
+      <button id="btnNoteCancel" class="small">Cancel</button>
+      <button id="btnNoteSave" class="small">Save</button>
+    </div>
+  </div>
+</div>
+
 <div id="bpPopup">
   <div id="bpPopupTitle"></div>
   <textarea id="bpPopupDesc" placeholder="Description (optional)…"></textarea>
@@ -603,6 +640,9 @@ canvas.bpcanvas{display:block;margin:3px 0;border:1px solid var(--border);max-he
     <span style="color:var(--text-muted)">pen: <span id="turtPen">down</span></span>
   </div>
 </div>
+
+<div id="ctxmenu" class="ctxmenu"></div>
+
 <!-- BUNDLE_SCRIPTS -->
 
 <!-- ── Browser shortcut suppression ── -->
@@ -611,6 +651,7 @@ document.addEventListener('contextmenu', e => {
   if (!e.target.matches('input,textarea,select')) e.preventDefault();
 });
 document.addEventListener('keydown', e => {
+  if (typeof _gridFocused !== 'undefined' && _gridFocused) { e.preventDefault(); return; }
   const ctrl = e.ctrlKey || e.metaKey;
   if (!ctrl && !e.altKey) return;
   const k = e.key.toLowerCase();
@@ -630,6 +671,7 @@ document.addEventListener('keydown', e => {
     (e.key === 'F5') ||
     (e.key === 'F7') ||
     (ctrl && e.key === 'F5')
+    
   );
   if (block) e.preventDefault();
 }, { capture: true });

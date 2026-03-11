@@ -44,7 +44,7 @@ function doRun(){
 function doReset(){stopInterval();interp=null;execMode='idle';appMode='edit';tabs[activeTabIdx].interp=null;tabs[activeTabIdx].execMode='idle';tabs[activeTabIdx].appMode='edit';refresh();}
 
 function loadFileText(text){
-  try{if(text.trimStart().startsWith('{')){const obj=JSON.parse(text);if(obj.format==='trefunge98'&&Array.isArray(obj.cells)){undoableClear();obj.cells.forEach(({x,y,z,v})=>editSpace.set(x,y,z,v));cursorX=null;selSet=new Set();refresh();return;}}}catch(e){}
+  try{if(text.trimStart().startsWith('{')){const obj=JSON.parse(text);if(obj.format==='trefunge98'&&Array.isArray(obj.cells)){undoableClear();obj.cells.forEach(({x,y,z,v})=>editSpace.set(x??0,y??0,z??0,v));annotations=new Map();if(obj.annotations)obj.annotations.forEach(a=>annotations.set(`${a.x},${a.y},${a.z}`,{note:a.note||'',color:a.color||'#44cc88'}));cursorX=null;selSet=new Set();refresh();return;}}}catch(e){}
   undoableLoad(text,fungeDims);cursorX=null;selSet=new Set();refresh();
 }
 
@@ -124,12 +124,95 @@ function normalizeBP(i){
   const minX=Math.min(...cells.map(c=>c.dx)),minY=Math.min(...cells.map(c=>c.dy)),minZ=Math.min(...cells.map(c=>c.dz));
   cells.forEach(c=>{c.dx-=minX;c.dy-=minY;c.dz-=minZ;});
 }
+function normalizeClip(){
+  if(!_clipboard)return;
+  const cells=_clipboard.cells;
+  const minX=Math.min(...cells.map(c=>c.dx)),minY=Math.min(...cells.map(c=>c.dy)),minZ=Math.min(...cells.map(c=>c.dz));
+  cells.forEach(c=>{c.dx-=minX;c.dy-=minY;c.dz-=minZ;});
+}
 function renderBPs(){
   if(!panels.bp.open)return;
   const pLabel=cursorX!==null?`${cursorX},${cursorY},${cursorZ}`:`${vx},${vy},${vz}`;
   const cont=document.getElementById('bpcontent');const W=panels.bp.width;
-  if(!blueprints.length){cont.innerHTML='<div style="color:var(--text-muted);font-size:0.78em;line-height:1.5em">Drag-select cells then 📋 Copy to save blueprints.</div>';return;}
   cont.innerHTML='';
+  // ── Clipboard slot ────────────────────────────────────────
+  const clipDiv=document.createElement('div');
+  clipDiv.className='bpcard';
+  clipDiv.style.cssText='margin-bottom:8px;border:1px solid var(--accent);border-radius:var(--btn-radius,3px);padding:6px;opacity:'+ (_clipboard?'1':'0.45')+';';
+  if(_clipboard){
+    // header row
+    const hrow=document.createElement('div');hrow.className='bprow';
+    const title=document.createElement('span');title.className='bpname';title.textContent='Clipboard';
+    const saveBtn=document.createElement('button');saveBtn.className='small';saveBtn.textContent='💾';
+    saveBtn.title='Save to blueprints';
+    saveBtn.onclick=()=>{
+      // reuse bpPasteModal with description field
+      document.getElementById('bpPasteNameIn').value='Blueprint '+(blueprints.length+1);
+      document.getElementById('bpPasteTA').value='';  // repurpose as description
+      document.getElementById('bpPasteTA').placeholder='Description (optional)';
+      document.getElementById('bpPasteTA').style.height='48px';
+      document.getElementById('bpPasteModal').dataset.mode='clipboard';
+      document.getElementById('bpPasteModal').classList.add('open');
+      setTimeout(()=>document.getElementById('bpPasteNameIn').focus(),50);
+    };
+    const clrBtn=document.createElement('button');clrBtn.className='small danger';clrBtn.textContent='✕';
+    clrBtn.title='Clear clipboard';clrBtn.onclick=()=>{_clipboard=null;renderBPs();};
+    hrow.append(title,saveBtn,clrBtn);
+
+    // transform buttons — same as blueprint cards, operate on _clipboard directly
+    const xrow=document.createElement('div');xrow.style.cssText='display:flex;gap:2px;margin-bottom:3px;flex-wrap:wrap;';
+    const mkXBtn=(label,title,fn)=>{const b=document.createElement('button');b.className='small';b.textContent=label;b.title=title;b.style.cssText='padding:1px 5px;font-size:0.8em;';b.onclick=fn;return b;};
+    const rotateClip=(cw)=>{
+      _clipboard.cells.forEach(c=>{const ox=c.dx,oy=c.dy;c.dx=cw?oy:-oy;c.dy=cw?-ox:ox;});
+      normalizeClip();renderBPs();
+    };
+    const flipClip=(axis)=>{
+      if(axis==='x')_clipboard.cells.forEach(c=>c.dx=-c.dx);
+      else _clipboard.cells.forEach(c=>c.dy=-c.dy);
+      normalizeClip();renderBPs();
+    };
+    xrow.append(
+      mkXBtn('↺','Rotate 90° CCW',()=>rotateClip(false)),
+      mkXBtn('↻','Rotate 90° CW', ()=>rotateClip(true)),
+      mkXBtn('↔','Flip horizontal',()=>flipClip('x')),
+      mkXBtn('↕','Flip vertical',  ()=>flipClip('y')),
+    );
+
+    // cell count
+    const cnt=document.createElement('div');cnt.className='bpcount';cnt.textContent=`${_clipboard.cells.length} cells`;
+
+    // mini canvas preview
+    const zLevels=new Map();
+    _clipboard.cells.forEach(c=>{if(!zLevels.has(c.dz))zLevels.set(c.dz,[]);zLevels.get(c.dz).push(c);});
+    const mxDx=Math.max(0,..._clipboard.cells.map(c=>c.dx)),mxDy=Math.max(0,..._clipboard.cells.map(c=>c.dy));
+    const CW=Math.max(2,Math.min(12,Math.floor((W-20)/(mxDx+1)))),CH=Math.max(2,Math.min(12,Math.floor(80/(mxDy+1))));
+    const previewH=Math.min(80,(mxDy+1)*CH);
+    const previewWrap=document.createElement('div');previewWrap.style.cssText='display:flex;flex-direction:column;gap:2px;margin-bottom:3px;';
+    [...zLevels.keys()].sort((a,b)=>a-b).forEach(dz=>{
+      const prevc=document.createElement('canvas');prevc.className='bpcanvas';
+      prevc.width=(mxDx+1)*CW;prevc.height=previewH;
+      const pc=prevc.getContext('2d');pc.fillStyle=TC.cellEmpty;pc.fillRect(0,0,prevc.width,prevc.height);
+      zLevels.get(dz).forEach(c=>{pc.fillStyle=TC.cellFilled;pc.fillRect(c.dx*CW,c.dy*CH,CW,CH);if(CW>=7&&c.code>=32&&c.code<127){pc.fillStyle=TC.cellText;pc.font=`${Math.min(CW-2,9)}px monospace`;pc.textAlign='center';pc.fillText(String.fromCharCode(c.code),c.dx*CW+CW/2,c.dy*CH+CH/2+3);}});
+      previewWrap.appendChild(prevc);
+    });
+
+    // paste button
+    const pasteBtn=document.createElement('button');pasteBtn.className='bppaste';
+    pasteBtn.textContent=`⬇ Paste @ ${pLabel}`;
+    pasteBtn.onclick=()=>pasteLastBlueprint();
+
+    clipDiv.append(hrow,xrow,cnt,previewWrap,pasteBtn);
+  } else {
+    const empty=document.createElement('div');
+    empty.style.cssText='color:var(--text-muted);font-size:0.78em;padding:2px 0';
+    empty.textContent='Clipboard — empty';
+    clipDiv.appendChild(empty);
+  }
+  cont.appendChild(clipDiv);
+  if(!blueprints.length)return;
+  const hr=document.createElement('hr');hr.style.cssText='border-color:var(--border);margin:4px 0 8px';
+  cont.appendChild(hr);
+
   blueprints.forEach((bp,i)=>{
     if(!bp.description)bp.description='';
     const div=document.createElement('div');div.className='bpcard';
@@ -324,6 +407,18 @@ document.getElementById('btnBPPasteOK').onclick=()=>{
   const text=document.getElementById('bpPasteTA').value;
   const name=document.getElementById('bpPasteNameIn').value.trim()||`Blueprint ${blueprints.length+1}`;
   const cells=[];
+  if(document.getElementById('bpPasteModal').dataset.mode==='clipboard'){
+    const name=document.getElementById('bpPasteNameIn').value.trim()||`Blueprint ${blueprints.length+1}`;
+    const desc=document.getElementById('bpPasteTA').value.trim();
+    blueprints.push({...(_clipboard),name,description:desc});
+    document.getElementById('bpPasteModal').dataset.mode='';
+    document.getElementById('bpPasteTA').placeholder='Paste code here…';
+    document.getElementById('bpPasteTA').style.height='';
+    if(!panels.bp.open){panels.bp.open=true;applyPanelStates();resizeCanvas();}
+    refresh();
+    document.getElementById('bpPasteModal').classList.remove('open');
+    return;
+  }
   text.split('\n').forEach((line,row)=>{
     // strip \r if present
     const l=line.endsWith('\r')?line.slice(0,-1):line;
@@ -385,7 +480,7 @@ document.getElementById('btnClear').onclick=()=>{document.getElementById('btnCle
 document.getElementById('btnClearYes').onclick=()=>{undoableClear();cursorX=null;selSet=new Set();document.getElementById('btnClear').style.display='';document.getElementById('clearconfirm').style.display='none';refresh();};
 document.getElementById('btnClearNo').onclick=()=>{document.getElementById('btnClear').style.display='';document.getElementById('clearconfirm').style.display='none';};
 document.getElementById('btnExportB98').onclick=()=>{const base=tabs[activeTabIdx].name.replace(/\.b98$/i,'').replace(/[\\/:*?"<>|]/g,'_');const fn=prompt('Save as:',base+'.b98');if(fn){downloadText(editSpace.exportB98(),fn);_hasUnsavedExport=false;}};
-document.getElementById('btnExportJSON').onclick=()=>{const base=tabs[activeTabIdx].name.replace(/\.json$/i,'').replace(/[\\/:*?"<>|]/g,'_');const fn=prompt('Save as:',base+'.json');if(fn){downloadText(editSpace.exportJSON(),fn);_hasUnsavedExport=false;}};
+document.getElementById('btnExportJSON').onclick=()=>{const base=tabs[activeTabIdx].name.replace(/\.json$/i,'').replace(/[\\/:*?"<>|]/g,'_');const fn=prompt('Save as:',base+'.json');if(fn){const obj=JSON.parse(editSpace.exportJSON());obj.annotations=[...annotations.entries()].map(([k,v])=>{const[x,y,z]=k.split(',').map(Number);return{x,y,z,...v};});downloadText(JSON.stringify(obj,null,2),fn);_hasUnsavedExport=false;}};
 document.getElementById('btnZm').onclick=()=>{vz=negSpace?vz-1:Math.max(0,vz-1);if(cursorX!==null)cursorZ=vz;refresh();};
 document.getElementById('btnZp').onclick=()=>{vz++;if(cursorX!==null)cursorZ=vz;refresh();};
 document.getElementById('btnX10m').onclick=()=>{vx=negSpace?vx-10:Math.max(0,vx-10);refresh();};
@@ -552,6 +647,59 @@ document.getElementById('btnBpDisable').onclick=()=>{
 document.addEventListener('mousedown',e=>{
   const bp=document.getElementById('bpConfig');
   if(bp.classList.contains('open')&&!bp.contains(e.target))saveBpConfig();
+});
+
+/* ═══ Note editor ═══ */
+const NOTE_COLORS=[
+  {hex:'#f0c040',label:'Note'},
+  {hex:'#f08030',label:'Warning'},
+  {hex:'#e04040',label:'Bug'},
+  {hex:'#44cc88',label:'Entry'},
+  {hex:'#4488ff',label:'Data'},
+  {hex:'#aa66ff',label:'Fingerprint'},
+  {hex:'#33cccc',label:'Todo'},
+  {hex:'#888899',label:'Dead'},
+];
+
+function openNoteEditor(x,y,z){
+  const key=`${x},${y},${z}`;
+  const existing=annotations.get(key)||{note:'',color:'#f0c040'};
+  const modal=document.getElementById('noteModal');
+  modal.dataset.key=key;
+  document.getElementById('noteTA').value=existing.note;
+  // set active color
+  document.querySelectorAll('.note-color-swatch').forEach(s=>{
+    s.classList.toggle('active',s.dataset.color===existing.color);
+  });
+  document.getElementById('noteModal').classList.add('open');
+  setTimeout(()=>document.getElementById('noteTA').focus(),50);
+}
+
+document.getElementById('btnNoteSave').onclick=()=>{
+  const key=document.getElementById('noteModal').dataset.key;
+  const note=document.getElementById('noteTA').value.trim();
+  const active=document.querySelector('.note-color-swatch.active');
+  const color=active?active.dataset.color:'#f0c040';
+  if(note)annotations.set(key,{note,color});
+  else annotations.delete(key);
+  document.getElementById('noteModal').classList.remove('open');
+  refresh();
+};
+
+document.getElementById('btnNoteDelete').onclick=()=>{
+  annotations.delete(document.getElementById('noteModal').dataset.key);
+  document.getElementById('noteModal').classList.remove('open');
+  refresh();
+};
+
+document.getElementById('btnNoteCancel').onclick=()=>document.getElementById('noteModal').classList.remove('open');
+document.getElementById('noteModal').addEventListener('mousedown',e=>{if(e.target===document.getElementById('noteModal'))document.getElementById('noteModal').classList.remove('open');});
+
+document.querySelectorAll('.note-color-swatch').forEach(s=>{
+  s.onclick=()=>{
+    document.querySelectorAll('.note-color-swatch').forEach(x=>x.classList.remove('active'));
+    s.classList.add('active');
+  };
 });
 
 /* ═══ TRACE CHECKBOX ═══ */

@@ -103,12 +103,13 @@ document.getElementById('btnDelSel').onclick=()=>deleteSelection();
 
 function copySelection(){
   const space=appMode==='run'&&interp?interp.space:editSpace;
-  const coords=[...selSet].map(k=>{const[x,y,z]=k.split(',').map(Number);return{x,y,z};});if(!coords.length)return;
+  const coords=[...selSet].map(k=>{const[x,y,z]=k.split(',').map(Number);return{x,y,z};});
+  if(!coords.length)return;
   const bx=Math.min(...coords.map(c=>c.x)),by=Math.min(...coords.map(c=>c.y)),bz=Math.min(...coords.map(c=>c.z));
   const cells=coords.map(c=>({dx:c.x-bx,dy:c.y-by,dz:c.z-bz,code:space.get(c.x,c.y,c.z)})).filter(c=>c.code!==32);
   if(!cells.length)return;
-  blueprints.push({name:`Blueprint ${blueprints.length+1}`,cells});
-  if(!panels.bp.open){panels.bp.open=true;applyPanelStates();resizeCanvas();}refresh();
+  _clipboard={name:'Clipboard',cells};
+  refresh();
 }
 function deleteSelection(){
   _flushBurst();
@@ -117,8 +118,8 @@ function deleteSelection(){
   selSet=new Set();refresh();
 }
 function pasteLastBlueprint(){
-  if(!blueprints.length)return;
-  const bp=blueprints[blueprints.length-1];
+  if(!_clipboard)return;
+  const bp=_clipboard;
   const ox=cursorX!==null?cursorX:vx,oy=cursorY!==null?cursorY:vy,oz=cursorZ!==null?cursorZ:vz;
   _flushBurst();
   bp.cells.forEach(c=>{const tx=ox+c.dx,ty=oy+c.dy,tz=oz+c.dz;if(negSpace||(tx>=0&&ty>=0&&tz>=0)){const from=editSpace.get(tx,ty,tz);editSpace.set(tx,ty,tz,c.code);if(from!==c.code){if(!_pendingDeltas)_pendingDeltas=[];_pendingDeltas.push({x:tx,y:ty,z:tz,from,to:c.code});}}});
