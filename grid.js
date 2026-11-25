@@ -11,6 +11,7 @@
 const canvas=document.getElementById('grid');
 const ctx=canvas.getContext('2d');
 let cols=40,rows=24;
+let _plX=0,_plY=0;
 
 function resizeCanvas(){
   const wrap=document.getElementById('gridwrap');

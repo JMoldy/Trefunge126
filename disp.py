@@ -1,70 +1,71 @@
 """
 DISP — Reference Display Adapter
 =================================
-Implements the DISP fingerprint display primitive.
-
 Protocol (stdin, line-by-line):
-    P <x> <y> <color>   — plot pixel at (x, y) with 0xRRGGBB color
-    F                   — flush (render accumulated pixels to screen)
-    C                   — clear screen
-    Q                   — quit
 
-Example:
-    echo -e "P 10 20 16711680\nF" | python disp.py
-    your-interpreter myprogram.b98 | python disp.py
+    P x y color     — plot pixel at (x, y), color as decimal or 0xRRGGBB
+    F               — flush back-buffer to screen
+    B 0|1           — buffering off (0) or on (1). Default: on
+    R w h           — resize window to w x h
+    C               — clear screen
+    Q               — quit
 
-The display adapter decouples the interpreter from the renderer.
-Any interpreter that can write to stdout can drive this window.
+Usage:
+    python disp.py                        # 400x300, buffered
+    python disp.py 800 600                # custom resolution
+    python disp.py 800 600 --immediate    # custom res, no buffering
+
+Pipe:
+    your-interpreter program.b98 | python disp.py
 """
 
 import pygame
 import sys
 import threading
 import queue
+import argparse
 
-WIDTH   = 300
-HEIGHT  = 400
-FPS     = 60
-BG      = (0, 0, 0)
+
+BG  = (0, 0, 0)
+FPS = 60
 
 
 def stdin_reader(cmd_queue: queue.Queue):
-    """Read commands from stdin on a background thread."""
     for raw in sys.stdin:
         line = raw.strip()
         if line:
             cmd_queue.put(line)
-    cmd_queue.put("EOF")  # stdin closed, but keep window open
+    cmd_queue.put("EOF")
 
 
 def parse_command(line: str):
-    """
-    Returns a tuple:
-        ('P', x, y, color_int)
-        ('F',)
-        ('C',)
-        ('Q',)
-        None  — unrecognised, ignore
-    """
     parts = line.split()
     if not parts:
         return None
-
     op = parts[0].upper()
 
     if op == 'P':
         if len(parts) < 4:
             return None
         try:
-            x = int(parts[1])
-            y = int(parts[2])
-            # Accept decimal or 0xRRGGBB hex
-            c = int(parts[3], 0)
-            return ('P', x, y, c)
+            return ('P', int(parts[1]), int(parts[2]), int(parts[3], 0))
         except ValueError:
             return None
 
-    if op in ('F', 'C', 'Q'):
+    if op == 'B':
+        if len(parts) < 2:
+            return None
+        return ('B', parts[1] == '1')
+
+    if op == 'R':
+        if len(parts) < 3:
+            return None
+        try:
+            return ('R', int(parts[1]), int(parts[2]))
+        except ValueError:
+            return None
+
+    if op in ('F', 'C', 'Q', 'EOF'):
         return (op,)
 
     return None
@@ -75,13 +76,23 @@ def hex_to_rgb(color: int):
 
 
 def main():
+    parser = argparse.ArgumentParser(description="DISP reference display adapter")
+    parser.add_argument('width',   nargs='?', type=int, default=400)
+    parser.add_argument('height',  nargs='?', type=int, default=300)
+    parser.add_argument('--immediate', action='store_true',
+                        help="Disable buffering — draw pixels directly to screen")
+    args = parser.parse_args()
+
+    width     = args.width
+    height    = args.height
+    buffered  = not args.immediate
+
     pygame.init()
-    screen = pygame.display.set_mode((WIDTH, HEIGHT))
+    screen = pygame.display.set_mode((width, height), pygame.RESIZABLE)
     pygame.display.set_caption("DISP")
     clock  = pygame.time.Clock()
 
-    # Back-buffer: accumulate pixels between flushes
-    buffer = pygame.Surface((WIDTH, HEIGHT))
+    buffer = pygame.Surface((width, height))
     buffer.fill(BG)
 
     cmd_queue: queue.Queue = queue.Queue()
@@ -89,17 +100,14 @@ def main():
     reader.start()
 
     running = True
-    dirty   = False  # only blit buffer→screen when something changed
 
     while running:
-        # ── pygame events ─────────────────────────────────────
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
                 running = False
             elif event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
                 running = False
 
-        # ── drain the command queue ────────────────────────────
         try:
             while True:
                 cmd = cmd_queue.get_nowait()
@@ -111,26 +119,37 @@ def main():
 
                 if op == 'P':
                     _, x, y, color = parsed
-                    if 0 <= x < WIDTH and 0 <= y < HEIGHT:
-                        buffer.set_at((x, y), hex_to_rgb(color))
-                    dirty = True
+                    if 0 <= x < width and 0 <= y < height:
+                        rgb = hex_to_rgb(color)
+                        buffer.set_at((x, y), rgb)
+                        if not buffered:
+                            screen.set_at((x, y), rgb)
+                            pygame.display.flip()
 
                 elif op == 'F':
                     screen.blit(buffer, (0, 0))
                     pygame.display.flip()
-                    dirty = False
+
+                elif op == 'B':
+                    buffered = parsed[1]
+
+                elif op == 'R':
+                    _, w, h = parsed
+                    width, height = w, h
+                    screen = pygame.display.set_mode((width, height), pygame.RESIZABLE)
+                    buffer = pygame.Surface((width, height))
+                    buffer.fill(BG)
 
                 elif op == 'C':
                     buffer.fill(BG)
                     screen.fill(BG)
                     pygame.display.flip()
-                    dirty = False
 
                 elif op == 'Q':
                     running = False
 
                 elif op == 'EOF':
-                    pass  # stdin closed — keep window open until user closes it
+                    pass  # stdin closed — window stays open
 
         except queue.Empty:
             pass

@@ -51,7 +51,7 @@ function autosaveRestore(json){
   if(shared.cellSize){cellSize=shared.cellSize;document.getElementById('optCellSize').value=cellSize;document.getElementById('optCellSizeLabel').textContent=cellSize;}
   if(shared.uiScale)applyUIScale(shared.uiScale);
   if(typeof shared.negSpace==='boolean'){negSpace=shared.negSpace;document.getElementById('chkNegSpace').checked=negSpace;}
-  if(shared.fungeDims){fungeDims=shared.fungeDims;}
+  if(shared.fungeDims){setDims(shared.fungeDims);}
   if(typeof shared.showFlowGhost==='boolean'){showFlowGhost=shared.showFlowGhost;document.getElementById('chkFlowGhost').checked=showFlowGhost;_toggleBtn('btnFlowGhost',showFlowGhost);}
   if(typeof shared.showHotpath==='boolean'){showHotpath=shared.showHotpath;document.getElementById('chkHotpath').checked=showHotpath;_toggleBtn('btnHotpath',showHotpath);}
   if(typeof shared.hotpathIpColor==='boolean'){hotpathIpColor=shared.hotpathIpColor;document.getElementById(hotpathIpColor?'hpIpColor':'hpMono').checked=true;}
