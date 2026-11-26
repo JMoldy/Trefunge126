@@ -273,8 +273,12 @@ let showHotpath=false;
 let hotpathIpColor=false;
 let showPgFlash=true;
 let _hoverCell=null;          // {hx, hy} of the cell currently under the mouse, or null
-let _hoverStart=null;         // timestamp (Date.now()) when hover over an annotated cell began,
-                              // used to delay the note tooltip until 2 seconds of hover
+// Note-tooltip hover delay (annotated cells show their note only after 2 seconds of hover):
+let _hoverKey=null;           // "x,y,z" of the annotated cell whose 2s delay is running, or null
+let _noteReady=false;         // true once the 2s delay for _hoverKey has elapsed
+let _noteTimer=null;          // setTimeout id for that delay; its callback re-runs _updateCellTip so a
+                              // motionless mouse still gets the note (mousemove alone never fires then)
+let _mouseClient={x:0,y:0};   // last mouse clientX/Y, so the timer can update the tooltip without an event
 let fungeDims=3; // 1=Unefunge, 2=Befunge, 3=Trefunge
 let negSpace=false; // allow negative funge-space coordinates in editor
 const panels={bp:{open:true,width:200},ascii:{open:false,width:270},ref:{open:false,width:250},opts:{open:false,width:230}};

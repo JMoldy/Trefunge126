@@ -1,0 +1,104 @@
+--- a/app-state.js
++++ b/app-state.js
+@@ -273,8 +273,12 @@
+ let hotpathIpColor=false;
+ let showPgFlash=true;
+ let _hoverCell=null;          // {hx, hy} of the cell currently under the mouse, or null
+-let _hoverStart=null;         // timestamp (Date.now()) when hover over an annotated cell began,
+-                              // used to delay the note tooltip until 2 seconds of hover
++// Note-tooltip hover delay (annotated cells show their note only after 2 seconds of hover):
++let _hoverKey=null;           // "x,y,z" of the annotated cell whose 2s delay is running, or null
++let _noteReady=false;         // true once the 2s delay for _hoverKey has elapsed
++let _noteTimer=null;          // setTimeout id for that delay; its callback re-runs _updateCellTip so a
++                              // motionless mouse still gets the note (mousemove alone never fires then)
++let _mouseClient={x:0,y:0};   // last mouse clientX/Y, so the timer can update the tooltip without an event
+ let fungeDims=3; // 1=Unefunge, 2=Befunge, 3=Trefunge
+ let negSpace=false; // allow negative funge-space coordinates in editor
+ const panels={bp:{open:true,width:200},ascii:{open:false,width:270},ref:{open:false,width:250},opts:{open:false,width:230}};
+--- a/grid.js
++++ b/grid.js
+@@ -429,8 +429,43 @@
+   }
+ });
+ 
+-// Tooltip for non-printing characters + flow ghost hover tracking
++// Tooltip for non-printing characters + annotation notes (after 2s of hover) + flow ghost hover tracking
+ const _tt=document.getElementById('celltooltip');
++function _resetNoteHover(){clearTimeout(_noteTimer);_noteTimer=null;_hoverKey=null;_noteReady=false;}
++// Recomputes the tooltip for whichever cell is under _mouseClient. Called from mousemove AND from the 2s
++// note timer; the timer is what lets a motionless mouse get the note, since mousemove stops firing.
++function _updateCellTip(){
++  const{cx,cy}=canvasCell({clientX:_mouseClient.x,clientY:_mouseClient.y});
++  if(cx==null){_tt.style.display='none';_resetNoteHover();return;}
++  const S=appMode==='run'&&interp?interp.space:editSpace;
++  const c=S.get(cx,cy,vz);
++  const key=`${cx},${cy},${vz}`;
++  const annot=annotations.get(key);
++  // Restart the 2s clock whenever the hovered cell changes or its note has gone away
++  if(key!==_hoverKey||!annot){
++    _resetNoteHover();
++    if(annot){_hoverKey=key;_noteTimer=setTimeout(()=>{_noteTimer=null;_noteReady=true;_updateCellTip();},2000);}
++  }
++  if(annot&&_noteReady){
++    // Notes are free text (often multi-line): keep newlines, wrap at a max width. The #celltooltip
++    // markup is white-space:nowrap, which suits the short control-char info but not notes.
++    _tt.textContent=annot.note;
++    _tt.style.borderLeft=`3px solid ${annot.color}`;
++    _tt.style.whiteSpace='pre-wrap';_tt.style.maxWidth='320px';_tt.style.overflowWrap='anywhere';
++  }else if(c!==32&&(c<32||c===127||c>127)){
++    const name=c<32?` ${CTRL_NAMES[c]}`:c===127?' DEL':c>127?` (ext)`:'';
++    _tt.textContent=`(${cx},${cy}) #${c}${name}`;
++    _tt.style.borderLeft='';
++    _tt.style.whiteSpace='nowrap';_tt.style.maxWidth='';
++  }else{_tt.style.display='none';return;}
++  _tt.style.display='block';
++  // Park at 0,0 first so a stale position can't squeeze the box's shrink-to-fit width, then measure and
++  // place it beside the pointer: flipped to the pointer's left / clamped upward if it would leave the window.
++  _tt.style.left='0px';_tt.style.top='0px';
++  const tw=_tt.offsetWidth,th=_tt.offsetHeight,mx=_mouseClient.x,my=_mouseClient.y;
++  _tt.style.left=(mx+14+tw>innerWidth-4?Math.max(4,mx-14-tw):mx+14)+'px';
++  _tt.style.top=Math.max(4,Math.min(my-8,innerHeight-4-th))+'px';
++}
+ canvas.addEventListener('mousemove',e=>{
+   if(document.pointerLockElement===canvas){
+     _plX=Math.max(0,Math.min(canvas.width,_plX+e.movementX));
+@@ -440,35 +475,18 @@
+     _plX=(e.clientX-r.left)/uiScale;
+     _plY=(e.clientY-r.top)/uiScale;
+   }
++  _mouseClient={x:e.clientX,y:e.clientY};
+   const{cx,cy}=canvasCell(e);
+-  if(cx==null){_tt.style.display='none';if(_hoverCell){_hoverCell=null;if(showFlowGhost)drawGrid();}return;}
++  if(cx==null){_updateCellTip();if(_hoverCell){_hoverCell=null;if(showFlowGhost)drawGrid();}return;}
+   // Update hover cell for flow ghost
+   if(showFlowGhost&&appMode==='edit'){
+     const prev=_hoverCell;
+     _hoverCell={hx:cx,hy:cy};
+     if(!prev||prev.hx!==cx||prev.hy!==cy)drawGrid();
+   }
+-  const S=appMode==='run'&&interp?interp.space:editSpace;
+-  const c=S.get(cx,cy,vz);
+-  const annot=annotations.get(`${cx},${cy},${vz}`);
+-  if(annot&&_hoverStart===null)_hoverStart=Date.now();
+-  if(!annot)_hoverStart=null;
+-  if(annot&&(Date.now()-_hoverStart)>2000){
+-    _tt.textContent=annot.note;
+-    _tt.style.borderLeft=`3px solid ${annot.color}`;
+-    _tt.style.display='block';
+-    _tt.style.left=(e.clientX+14)+'px';
+-    _tt.style.top=(e.clientY-8)+'px';
+-  }else if(c!==32&&(c<32||c===127||c>127)){
+-    const name=c<32?` ${CTRL_NAMES[c]}`:c===127?' DEL':c>127?` (ext)`:'';
+-    _tt.textContent=`(${cx},${cy}) #${c}${name}`;
+-    _tt.style.borderLeft='';
+-    _tt.style.display='block';
+-    _tt.style.left=(e.clientX+14)+'px';
+-    _tt.style.top=(e.clientY-8)+'px';
+-  }else{_tt.style.display='none';}
++  _updateCellTip();
+ });
+-canvas.addEventListener('mouseleave',()=>{_tt.style.display='none';if(_hoverCell){_hoverCell=null;if(showFlowGhost)drawGrid();}});
++canvas.addEventListener('mouseleave',()=>{_tt.style.display='none';_resetNoteHover();if(_hoverCell){_hoverCell=null;if(showFlowGhost)drawGrid();}});
+ document.addEventListener('keydown',e=>{
+   if(!_gridFocused)return;
+   e.preventDefault();
