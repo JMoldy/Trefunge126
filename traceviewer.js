@@ -113,17 +113,32 @@ function copySelection(){
 }
 function deleteSelection(){
   _flushBurst();
-  for(const k of selSet){const[x,y,z]=k.split(',').map(Number);editSpace.set(x,y,z,32);}
-  _commitPending();
+  const deltas=[];
+  for(const k of selSet){
+    const[x,y,z]=k.split(',').map(Number);
+    const from=editSpace.get(x,y,z);
+    if(from!==32){editSpace.set(x,y,z,32);deltas.push({x,y,z,from,to:32});}
+  }
+  if(deltas.length)_pushToStack(deltas); // whole selection = one undo step
   selSet=new Set();refresh();
+}
+// Writes blueprint/clipboard cells at (ox,oy,oz) as ONE undo step. Shared by Ctrl+V and the blueprint-card Paste button.
+function pasteCells(cells,ox,oy,oz){
+  _flushBurst();
+  const deltas=[];
+  cells.forEach(c=>{
+    const tx=ox+c.dx,ty=oy+c.dy,tz=oz+c.dz;
+    if(negSpace||(tx>=0&&ty>=0&&tz>=0)){
+      const from=editSpace.get(tx,ty,tz);
+      if(from!==c.code){editSpace.set(tx,ty,tz,c.code);deltas.push({x:tx,y:ty,z:tz,from,to:c.code});}
+    }
+  });
+  if(deltas.length)_pushToStack(deltas);
 }
 function pasteLastBlueprint(){
   if(!_clipboard)return;
-  const bp=_clipboard;
   const ox=cursorX!==null?cursorX:vx,oy=cursorY!==null?cursorY:vy,oz=cursorZ!==null?cursorZ:vz;
-  _flushBurst();
-  bp.cells.forEach(c=>{const tx=ox+c.dx,ty=oy+c.dy,tz=oz+c.dz;if(negSpace||(tx>=0&&ty>=0&&tz>=0)){const from=editSpace.get(tx,ty,tz);editSpace.set(tx,ty,tz,c.code);if(from!==c.code){if(!_pendingDeltas)_pendingDeltas=[];_pendingDeltas.push({x:tx,y:ty,z:tz,from,to:c.code});}}});
-  _commitPending();
+  pasteCells(_clipboard.cells,ox,oy,oz);
   refresh();
 }
 // Dismiss blueprint popup on outside click

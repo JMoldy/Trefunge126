@@ -203,6 +203,7 @@ canvas.bpcanvas{display:block;margin:3px 0;border:1px solid var(--border);max-he
   font-size:0.72em;color:var(--text-muted);margin-bottom:3px}
 
 /* In-line note boxes */
+#noteModal{display:none}
 #noteModal.open{display:flex}
 .note-color-swatch.active{border-color:var(--text) !important}
 .note-color-swatch:hover{opacity:0.8}
@@ -214,7 +215,7 @@ canvas.bpcanvas{display:block;margin:3px 0;border:1px solid var(--border);max-he
 /* ── Trace dump modal ── */
 #traceDumpModal{display:none;position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:8000;align-items:center;justify-content:center}
 #traceDumpModal.open{display:flex}
-#traceDumpInner{background:var(--bg1);border:1px solid var(--border);border-radius:4px;
+#traceDumpBox{background:var(--bg1);border:1px solid var(--border);border-radius:4px;
   padding:14px;width:560px;max-width:96vw;max-height:80vh;display:flex;flex-direction:column;gap:8px}
 #traceDumpTA{flex:1;min-height:200px;background:var(--input-bg);border:1px solid var(--border);
   color:var(--text);font-family:monospace;font-size:0.78em;padding:6px;resize:vertical}
@@ -537,7 +538,7 @@ canvas.bpcanvas{display:block;margin:3px 0;border:1px solid var(--border);max-he
   </div>
 </div>
 
-<div id="noteModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:9000;align-items:center;justify-content:center">
+<div id="noteModal" style="position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:9000;align-items:center;justify-content:center">
   <div style="background:var(--bg1);border:1px solid var(--border);border-radius:var(--btn-radius,3px);padding:14px;width:300px;display:flex;flex-direction:column;gap:8px">
     <div style="font-size:0.82em;font-weight:bold;color:var(--text-dim)">Cell Note</div>
     <textarea id="noteTA" rows="4" placeholder="Note…" style="background:var(--input-bg);border:1px solid var(--border);color:var(--text);font-family:inherit;font-size:0.82em;padding:4px 6px;border-radius:3px;resize:vertical"></textarea>
@@ -1094,11 +1095,11 @@ FP_REGISTRY.push(function(libs) {
 
    A  add days    — (y m d n -- y' m' d')  add n days to date
    C  from JDN    — (jdn -- y m d)  convert Julian Day Number to date
-   D  difference  — (y2 m2 d2 y1 m1 d1 -- n)  days between dates (top date minus bottom date)
-                    Stack order: d1 is deepest, d2 is on top.
+   D  difference  — (y1 m1 d1 y2 m2 d2 -- n)  days between dates: first (deeper) date
+                    minus second (top) date. Jan 10 then Jan 1 gives 9.
    J  to JDN      — (y m d -- jdn)  convert date to Julian Day Number; reflects if invalid
-   T  from day-of-year — (y doy -- y m d)  1-indexed; reflects if year=0 or doy out of range
-   W  day of week — (y m d -- n)  0=Sunday through 6=Saturday (raw JDN mod 7)
+   T  from day-of-year — (y doy -- y m d)  0-indexed like Y (Jan 1 = 0); reflects if year=0 or doy out of range
+   W  day of week — (y m d -- n)  0=Monday through 6=Sunday (raw JDN mod 7)
    Y  day of year — (y m d -- n)  0-indexed; reflects if invalid date */
 FP_REGISTRY.push(function(libs) {
 
@@ -1156,16 +1157,16 @@ FP_REGISTRY.push(function(libs) {
       if (!validDate(y, m, d)) { this._reflect(ip); return; }
       ip.toss.push(toJD(y, m, d));
     },
-    84: ip => {                                                           // T from day-of-year (1-indexed)
+    84: ip => {                                                           // T from day-of-year (0-indexed, inverse of Y)
       const doy = ip.toss.pop(), y = ip.toss.pop();
       if (y === 0) { this._reflect(ip); return; }
       const jan1   = toJD(y, 1, 1);
-      const maxDoy = toJD(y, 12, 31) - jan1 + 1;
-      if (doy < 1 || doy > maxDoy) { this._reflect(ip); return; }
-      const r = fromJD(jan1 + doy); // doy is 1-indexed, JDN is absolute
+      const yearLen = toJD(y, 12, 31) - jan1 + 1;     // 365 or 366
+      if (doy < 0 || doy >= yearLen) { this._reflect(ip); return; }
+      const r = fromJD(jan1 + doy); // doy is 0-indexed (Jan 1 = 0), JDN is absolute
       ip.toss.push(r.y); ip.toss.push(r.m); ip.toss.push(r.d);
     },
-    87: ip => {                                                           // W day of week (0=Sun)
+    87: ip => {                                                           // W day of week (0=Mon)
       const d = ip.toss.pop(), m = ip.toss.pop(), y = ip.toss.pop();
       ip.toss.push(toJD(y, m, d) % 7);
     },
@@ -1206,14 +1207,15 @@ FP_REGISTRY.push(function(libs) {
    X  (n -- n)      Exponential (e^n)
    Y  (x y -- n)    x to the power of y
    Z  (n -- n)      Push constant n from table:
-                    0=π  1=e  2=φ  3=√2  4=√3  5=ln2  6=ln10  7=τ */
+                    0=π  1=τ  2=e  3=φ  4=√2  5=√3  6=√5  7=ln2  8=ln10
+                    9=log₂e  10=log₁₀e  11=1/π  12=1/√2  13=ε (float64) */
 FP_REGISTRY.push(function(libs) {
 
   const _buf = new ArrayBuffer(8);
   const _f64 = new Float64Array(_buf);
   const _i32 = new Int32Array(_buf);
 
-  // Pack a JS number into two stack integers (high word on top)
+  // Pack a JS number into two stack integers (low word on top, high word below)
   const pushD = (ip, f) => {
     _f64[0] = f;
    ip.toss.push(_i32[1]); // high word below
@@ -1253,7 +1255,7 @@ const CONSTS = [
     70: ip => { pushD(ip, ip.toss.pop()); },                              // F int to double
     71: ip => { pushD(ip, Math.atan(popD(ip))); },                        // G arctan
     72: ip => { pushD(ip, Math.acos(popD(ip))); },                        // H arccos
-    73: ip => { ip.toss.push(Math.floor(popD(ip))); },                   // I double to int
+    73: ip => { ip.toss.push(Math.trunc(popD(ip)) | 0); },              // I double to int (truncate toward zero)
     75: ip => {                                                            // K natural log
       pushD(ip, Math.log(popD(ip)));
     },
@@ -1341,8 +1343,9 @@ FP_REGISTRY.push(function(libs) {
       pushStr(ip, r);
     },
     76: ip => {                                                          // L long (two-word)
-      _i32[0] = ip.toss.pop(); _i32[1] = ip.toss.pop();
-      const v = _f64[0]; // borrow the 64-bit view for the combined long
+      const lo = ip.toss.pop(), hi = ip.toss.pop();   // low word on top, high word below
+      // combine into a signed 64-bit integer (a plain Number is exact up to 2^53)
+      const v = Number(BigInt.asIntN(64, (BigInt(hi) << 32n) | BigInt(lo >>> 0)));
       const f = popStr(ip);
       const r = fmt(f, v);
       if (r === null) { this._reflect(ip); return; }
@@ -1457,7 +1460,7 @@ FP_REGISTRY.push(function(libs) {
     90: ip => {                                                            // Z constants table
       const n = (ip.toss.pop());
       if (n < 0 || n >= CONSTS.length) { this._reflect(ip); return; }
-      ip.toss.push(CONSTS[n]);
+      ip.toss.push(If(CONSTS[n]));
     }
   });
 });
@@ -1471,12 +1474,12 @@ FP_REGISTRY.push(function(libs) {
    R  rot    — rotate top three: (a b c -- b c a)
 
    L (roll) semantics:
-     Positive n: lift the nth item from the top (1-indexed) to the top.
-       n=1 = no-op, n=2 = swap, n=3 = rot.
-       e.g. n=3 on [..., a, b, c, d, e] (top=e): removes c, pushes it → [..., a, b, d, e, c]
+     Positive n: lift the item n places below the top (0-indexed: 0 = top) to the top.
+       n=1 = swap, n=2 = rot (a b c -- b c a).
+       e.g. n=3 on [..., a, b, c, d, e] (top=e): removes b, pushes it → [..., a, c, d, e, b]
      Negative n: bury the top item |n| positions below the new top.
        n=-1 = swap, n=-2 = insert two below top, etc.
-     n=0: no-op. */
+     n=0: no-op (the top item is already on top). */
 FP_REGISTRY.push(function(libs) {
   libs.set(0x46525448, {
     68: ip => ip.toss.push(ip.toss.d.length),                            // D depth
@@ -1570,7 +1573,6 @@ FP_REGISTRY.push(function(libs) {
       if (!target) { this._reflect(ip); return; }
       ip.toss.push(target.toss.pop());
       target._wakeup = true;
-      console.log('setting _wakeup on', target.id, target._wakeup);
     },
     80: ip => {                                                           // P push + wake
       const id = ip.toss.pop(), n = ip.toss.pop();
@@ -1578,7 +1580,6 @@ FP_REGISTRY.push(function(libs) {
       if (!target) { this._reflect(ip); return; }
       target.toss.push(n);
       target._wakeup = true;
-      console.log('setting _wakeup on', target.id);
     },
   });
 });
@@ -1871,7 +1872,7 @@ FP_REGISTRY.push(function(libs) {
     },
     78: ip => {                                                           // N reverse top n
       const n = ip.toss.pop(), d = ip.toss.d;
-      const seg = d.splice(d.length - n).reverse();
+      const seg = d.splice(Math.max(0, d.length - n)).reverse();
       seg.forEach(v => d.push(v));
     },
     82: ip => ip.toss.d.reverse(),                                        // R reverse all
@@ -3817,13 +3818,14 @@ function showCtxMenu(e) {
   const {cx, cy} = canvasCell(e);
   if (cx === null) return;
   _ctxCell = {x: cx, y: cy, z: vz};
+  // Capture the cell now: ctxItem's onclick calls hideCtxMenu() (which nulls _ctxCell) before the item's fn runs.
+  const cell = _ctxCell;
   ctxMenu.innerHTML = '<div style="padding:2px 10px;color:var(--text-muted);font-size:0.78em">'+cx+','+cy+','+vz+'</div><hr style="border-color:var(--border);margin:3px 0">';
   // items  go here
-  ctxMenu.innerHTML = '<div style="padding:2px 10px;color:var(--text-muted);font-size:0.78em">'+cx+','+cy+','+vz+'</div><hr style="border-color:var(--border);margin:3px 0">';
-  ctxItem('Add/Edit Note  Ctrl+M', () => openNoteEditor(_ctxCell.x, _ctxCell.y, _ctxCell.z));
-  ctxItem('Toggle Breakpoint  Ctrl+B', () => toggleBreakpoint(_ctxCell.x, _ctxCell.y, _ctxCell.z));
+  ctxItem('Add/Edit Note  Ctrl+M', () => openNoteEditor(cell.x, cell.y, cell.z));
+  ctxItem('Toggle Breakpoint  Ctrl+B', () => toggleBreakpoint(cell.x, cell.y, cell.z));
   ctxItem('Edit Breakpoint  Ctrl+⇧B', () => {
-    const bp=breakpoints.find(b=>b.x===_ctxCell.x&&b.y===_ctxCell.y&&b.z===_ctxCell.z);
+    const bp=breakpoints.find(b=>b.x===cell.x&&b.y===cell.y&&b.z===cell.z);
     if(bp)openBpConfig(bp);
   });
   if(selSet.size>1){

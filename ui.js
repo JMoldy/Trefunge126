@@ -7,14 +7,17 @@ function ensureInterp(){
   interp.onHalt=()=>{stopInterval();execMode='idle';refresh();};
   appMode='run';document.getElementById('outpre').textContent='';_lastOutputLen=0;return interp;
 }
-function stopInterval(){if(itvId){clearInterval(itvId);cancelAnimationFrame(itvId);itvId=null;}if(window._museStop)window._museStop();}
+// itvId comes from setInterval OR requestAnimationFrame. Those id spaces are separate, so cancel with the matching call only:
+// clearInterval(rafId) can kill an unrelated timer that shares the number (autosave, undo-burst), and cancelAnimationFrame(timerId) an unrelated frame callback.
+let itvIsRaf=false;
+function stopInterval(){if(itvId){if(itvIsRaf)cancelAnimationFrame(itvId);else clearInterval(itvId);itvId=null;}if(window._museStop)window._museStop();}
 function doStep(){ensureInterp();if(interp.paused)interp.paused=false;interp.step();refresh();}
 function doWalk(){
   if(execMode==='walking'){stopInterval();execMode='idle';refresh();return;}
   clearTimeout(_autosaveTimer);_autosaveTimer=null;
   stopInterval();ensureInterp();if(interp.paused)interp.paused=false;execMode='walking';
   if(speed<=60){
-    itvId=setInterval(()=>{if(!interp||interp.halted){stopInterval();execMode='idle';refresh();return;}if(interp.paused){stopInterval();execMode='idle';refresh();return;}interp.step();refresh();},1000/speed);
+    itvId=setInterval(()=>{if(!interp||interp.halted){stopInterval();execMode='idle';refresh();return;}if(interp.paused){stopInterval();execMode='idle';refresh();return;}interp.step();refresh();},1000/speed);itvIsRaf=false;
   }else{
     let acc=0,last=performance.now();
     const tick=()=>{
@@ -24,9 +27,9 @@ function doWalk(){
       acc+=dt*speed/1000;const steps=Math.floor(acc);acc-=steps;
       for(let i=0;i<steps;i++){interp.step();if(interp.halted||interp.paused)break;}
       if(interp.paused){stopInterval();execMode='idle';refresh();return;}
-      refresh();itvId=requestAnimationFrame(tick);
+      refresh();itvId=requestAnimationFrame(tick);itvIsRaf=true;
     };
-    itvId=requestAnimationFrame(tick);
+    itvId=requestAnimationFrame(tick);itvIsRaf=true;
   }
 }
 function doRun(){
@@ -39,12 +42,12 @@ function doRun(){
     do{interp.step();}while(!interp.halted&&!interp.paused&&performance.now()<deadline);
     if(interp.paused){stopInterval();execMode='idle';}
     refresh();
-  },16);
+  },16);itvIsRaf=false;
 }
 function doReset(){stopInterval();interp=null;execMode='idle';appMode='edit';tabs[activeTabIdx].interp=null;tabs[activeTabIdx].execMode='idle';tabs[activeTabIdx].appMode='edit';refresh();}
 
 function loadFileText(text){
-  try{if(text.trimStart().startsWith('{')){const obj=JSON.parse(text);if(obj.format==='trefunge98'&&Array.isArray(obj.cells)){undoableClear();obj.cells.forEach(({x,y,z,v})=>editSpace.set(x??0,y??0,z??0,v));annotations=new Map();if(obj.annotations)obj.annotations.forEach(a=>annotations.set(`${a.x},${a.y},${a.z}`,{note:a.note||'',color:a.color||'#44cc88'}));cursorX=null;selSet=new Set();refresh();return;}}}catch(e){}
+  try{if(text.trimStart().startsWith('{')){const obj=JSON.parse(text);if(obj.format==='trefunge98'&&Array.isArray(obj.cells)){undoableReplace(()=>{editSpace.data.clear();editSpace._b=null;obj.cells.forEach(({x,y,z,v})=>editSpace.set(x??0,y??0,z??0,v));});annotations=new Map();if(obj.annotations)obj.annotations.forEach(a=>annotations.set(`${a.x},${a.y},${a.z}`,{note:a.note||'',color:a.color||'#44cc88'}));cursorX=null;selSet=new Set();refresh();return;}}}catch(e){}
   undoableLoad(text,fungeDims);cursorX=null;selSet=new Set();refresh();
 }
 
@@ -256,7 +259,7 @@ function renderBPs(){
     previewWrap.addEventListener('mouseenter',e=>{popupTimer=setTimeout(()=>showBPPopup(bp,i,e),300);});
     previewWrap.addEventListener('mouseleave',()=>{clearTimeout(popupTimer);});
     const pasteBtn=document.createElement('button');pasteBtn.className='bppaste';pasteBtn.textContent=`⬇ Paste @ ${pLabel}`;
-    pasteBtn.onclick=()=>{if(appMode!=='edit')return;const ox=cursorX!==null?cursorX:vx,oy=cursorY!==null?cursorY:vy,oz=cursorZ!==null?cursorZ:vz;_flushBurst();bp.cells.forEach(c=>{const tx=ox+c.dx,ty=oy+c.dy,tz=oz+c.dz;if(negSpace||(tx>=0&&ty>=0&&tz>=0))editSpace.set(tx,ty,tz,c.code);});_commitPending();refresh();};
+    pasteBtn.onclick=()=>{if(appMode!=='edit')return;const ox=cursorX!==null?cursorX:vx,oy=cursorY!==null?cursorY:vy,oz=cursorZ!==null?cursorZ:vz;pasteCells(bp.cells,ox,oy,oz);refresh();};
     div.append(row,xrow,cnt,previewWrap,pasteBtn);cont.appendChild(div);
   });
 }
@@ -475,12 +478,16 @@ document.getElementById('speedInput').oninput=e=>{speed=Math.max(1,Math.min(9999
 document.getElementById('speedInput').onblur=e=>{const v=Math.max(1,Math.min(9999,parseInt(e.target.value)||1));speed=v;e.target.value=v;};
 document.getElementById('btnAuto').onclick=()=>{autoDir=!autoDir;autoDirStringPaused=false;autoDirSkipNext=false;renderWriteDirs();canvas.focus();};
 document.getElementById('btnLoad').onclick=()=>document.getElementById('fileInput').click();
-document.getElementById('fileInput').onchange=e=>{const file=e.target.files[0];if(!file)return;const r=new FileReader();r.onload=ev=>{const bytes=new Uint8Array(ev.target.result);let s='';for(const b of bytes)s+=String.fromCharCode(b);loadFileText(s);tabs[activeTabIdx].name=file.name.replace(/\.(b98|json|txt)$/i,'');_hasUnsavedExport=false;renderTabBar();};r.readAsArrayBuffer(file);e.target.value='';};
+document.getElementById('fileInput').onchange=e=>{const file=e.target.files[0];if(!file)return;const r=new FileReader();r.onload=ev=>{const bytes=new Uint8Array(ev.target.result);let s=null;
+  // Our JSON saves are UTF-8 (notes can hold any text). Programs are raw bytes (one byte = one cell), so those are read byte-per-char.
+  try{const u=new TextDecoder('utf-8',{fatal:true}).decode(bytes);if(u.trimStart().startsWith('{')){const o=JSON.parse(u);if(o&&o.format==='trefunge98')s=u;}}catch(err){}
+  if(s===null){s='';for(const b of bytes)s+=String.fromCharCode(b);}
+  loadFileText(s);tabs[activeTabIdx].name=file.name.replace(/\.(b98|json|txt)$/i,'');_markExported();renderTabBar();};r.readAsArrayBuffer(file);e.target.value='';};
 document.getElementById('btnClear').onclick=()=>{document.getElementById('btnClear').style.display='none';document.getElementById('clearconfirm').style.display='flex';};
 document.getElementById('btnClearYes').onclick=()=>{undoableClear();cursorX=null;selSet=new Set();document.getElementById('btnClear').style.display='';document.getElementById('clearconfirm').style.display='none';refresh();};
 document.getElementById('btnClearNo').onclick=()=>{document.getElementById('btnClear').style.display='';document.getElementById('clearconfirm').style.display='none';};
-document.getElementById('btnExportB98').onclick=()=>{const base=tabs[activeTabIdx].name.replace(/\.b98$/i,'').replace(/[\\/:*?"<>|]/g,'_');const fn=prompt('Save as:',base+'.b98');if(fn){downloadText(editSpace.exportB98(),fn);_hasUnsavedExport=false;}};
-document.getElementById('btnExportJSON').onclick=()=>{const base=tabs[activeTabIdx].name.replace(/\.json$/i,'').replace(/[\\/:*?"<>|]/g,'_');const fn=prompt('Save as:',base+'.json');if(fn){const obj=JSON.parse(editSpace.exportJSON());obj.annotations=[...annotations.entries()].map(([k,v])=>{const[x,y,z]=k.split(',').map(Number);return{x,y,z,...v};});downloadText(JSON.stringify(obj,null,2),fn);_hasUnsavedExport=false;}};
+document.getElementById('btnExportB98').onclick=()=>{const base=tabs[activeTabIdx].name.replace(/\.b98$/i,'').replace(/[\\/:*?"<>|]/g,'_');const fn=prompt('Save as:',base+'.b98');if(fn){downloadText(editSpace.exportB98(),fn);_markExported();}};
+document.getElementById('btnExportJSON').onclick=()=>{const base=tabs[activeTabIdx].name.replace(/\.json$/i,'').replace(/[\\/:*?"<>|]/g,'_');const fn=prompt('Save as:',base+'.json');if(fn){const obj=JSON.parse(editSpace.exportJSON());obj.annotations=[...annotations.entries()].map(([k,v])=>{const[x,y,z]=k.split(',').map(Number);return{x,y,z,...v};});downloadText(JSON.stringify(obj,null,2),fn);_markExported();}};
 document.getElementById('btnZm').onclick=()=>{vz=negSpace?vz-1:Math.max(0,vz-1);if(cursorX!==null)cursorZ=vz;refresh();};
 document.getElementById('btnZp').onclick=()=>{vz++;if(cursorX!==null)cursorZ=vz;refresh();};
 document.getElementById('btnX10m').onclick=()=>{vx=negSpace?vx-10:Math.max(0,vx-10);refresh();};

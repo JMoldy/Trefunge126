@@ -310,6 +310,7 @@ function drawGrid(){
       }
     }
   }
+  drawPointerCrosshair();
 }
 // ── Context menu ─────────────────────────────────────────────────
 const ctxMenu = document.getElementById('ctxmenu');
@@ -417,18 +418,14 @@ document.addEventListener('pointerlockchange', () => {
     _plX = canvas.width/2;
     _plY = canvas.height/2;
   }
+  drawGrid(); // show / clear the crosshair
 });
-
-canvas.addEventListener('mousemove', e => {
-  if(document.pointerLockElement === canvas) {
-    _plX = Math.max(0, Math.min(canvas.width,  _plX + e.movementX));
-    _plY = Math.max(0, Math.min(canvas.height, _plY + e.movementY));
-  } else {
-    const r = canvas.getBoundingClientRect();
-    _plX = (e.clientX - r.left) / uiScale;
-    _plY = (e.clientY - r.top)  / uiScale;
-  }
-});
+// Coalesce crosshair redraws to one per animation frame.
+let _plRedrawQueued=false;
+function _schedulePointerRedraw(){
+  if(_plRedrawQueued)return;_plRedrawQueued=true;
+  requestAnimationFrame(()=>{_plRedrawQueued=false;if(document.pointerLockElement===canvas)drawGrid();});
+}
 
 // Tooltip for non-printing characters + annotation notes (after 2s of hover) + flow ghost hover tracking
 const _tt=document.getElementById('celltooltip');
@@ -468,15 +465,18 @@ function _updateCellTip(){
   _tt.style.top=Math.max(4,Math.min(my-8,innerHeight-4-th))+'px';
 }
 canvas.addEventListener('mousemove',e=>{
+  const r=canvas.getBoundingClientRect();
   if(document.pointerLockElement===canvas){
-    _plX=Math.max(0,Math.min(canvas.width,_plX+e.movementX));
-    _plY=Math.max(0,Math.min(canvas.height,_plY+e.movementY));
+    // Locked: integrate the movement deltas (viewport px, so divide by uiScale to get canvas px) into a virtual cursor.
+    _plX=Math.max(0,Math.min(canvas.width,_plX+e.movementX/uiScale));
+    _plY=Math.max(0,Math.min(canvas.height,_plY+e.movementY/uiScale));
+    _mouseClient={x:r.left+_plX*uiScale,y:r.top+_plY*uiScale};
+    _schedulePointerRedraw();
   }else{
-    const r=canvas.getBoundingClientRect();
     _plX=(e.clientX-r.left)/uiScale;
     _plY=(e.clientY-r.top)/uiScale;
+    _mouseClient={x:e.clientX,y:e.clientY};
   }
-  _mouseClient={x:e.clientX,y:e.clientY};
   const{cx,cy}=canvasCell(e);
   if(cx==null){_updateCellTip();if(_hoverCell){_hoverCell=null;if(showFlowGhost)drawGrid();}return;}
   // Update hover cell for flow ghost
@@ -495,8 +495,8 @@ document.addEventListener('keydown',e=>{
   if(appMode!=='edit'||cursorX===null)return;
   if(e.ctrlKey&&e.key==='Escape'){_gridFocused=false;canvas.blur();return;}
   if(e.ctrlKey||e.metaKey){
-    if(e.key==='z'&&!e.shiftKey){doUndo();e.preventDefault();return;}
-    if(e.key==='y'||e.key==='Z'){doRedo();e.preventDefault();return;}
+    // Undo/redo are performed by the global Ctrl+Z/Y handler in ui.js. Doing it here as well ran it twice per keypress.
+    if((e.key==='z'&&!e.shiftKey)||e.key==='y'||e.key==='Z')return;
     if(e.key==='c'){copySelection();e.preventDefault();return;}
     if(e.key==='x'){copySelection();deleteSelection();e.preventDefault();return;}
     if(e.key==='v'){pasteLastBlueprint();e.preventDefault();return;}
@@ -541,7 +541,10 @@ document.addEventListener('keydown',e=>{
   if(hw)triggerShake();
   followCursor();refresh();
 });
-function canvasCell(e){const r=canvas.getBoundingClientRect();const mx=(e.clientX-r.left)/uiScale-28,my=(e.clientY-r.top)/uiScale-16;if(mx<0||my<0)return{cx:null,cy:null};return{cx:vx+Math.floor(mx/cellSize),cy:vy+Math.floor(my/cellSize)};}
+function canvasCell(e){const r=canvas.getBoundingClientRect();
+  // Under pointer lock the OS pointer is frozen (clientX/Y never change), so read the virtual cursor instead.
+  const locked=document.pointerLockElement===canvas;
+  const mx=(locked?_plX:(e.clientX-r.left)/uiScale)-28,my=(locked?_plY:(e.clientY-r.top)/uiScale)-16;if(mx<0||my<0)return{cx:null,cy:null};return{cx:vx+Math.floor(mx/cellSize),cy:vy+Math.floor(my/cellSize)};}
 function pasteCharAtCursor(code){
   if(appMode!=='edit')return;
   const x=cursorX!==null?cursorX:vx,y=cursorY!==null?cursorY:vy,z=cursorZ!==null?cursorZ:vz;
@@ -553,8 +556,10 @@ function pasteCharAtCursor(code){
   }
   refresh();
 }
-// ── Custom cursor ─────────────────────────────────────────
-  if(document.getElementById('chkPointerLock')?.checked) {
+// ── Custom cursor (pointer-lock crosshair) ───────────────────
+// Drawn at the end of drawGrid(), and only while the pointer is actually locked (otherwise the OS cursor is visible).
+function drawPointerCrosshair(){
+  if(document.pointerLockElement === canvas) {
     const cx = _plX, cy = _plY;
     const isRun = appMode === 'run';
     const color = isRun ? TC.accent || '#4488ff' : '#ffffff';
@@ -587,3 +592,4 @@ function pasteCharAtCursor(code){
     }
     ctx.restore();
   }
+}

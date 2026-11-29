@@ -105,24 +105,30 @@ function _commitPending(){
   _pendingDeltas=null;
 }
 function _flushBurst(){clearTimeout(_burstTimer);_burstTimer=null;_commitPending();}
+// Parse a FungeSpace map key ("x|y" when z=0, "x|y|z" otherwise) into numbers. z MUST default to 0:
+// with z=undefined, FungeSpace._k files the restored cell under "x|y|0", a key nothing ever reads.
+function _keyXYZ(k){const[x,y,z=0]=k.split('|').map(Number);return{x,y,z};}
 function undoableClear(){
   _flushBurst();
   const deltas=[];
-  editSpace.data.forEach((code,k)=>{const[x,y,z]=k.split('|').map(Number);deltas.push({x,y,z,from:code,to:32});});
+  editSpace.data.forEach((code,k)=>{const{x,y,z}=_keyXYZ(k);deltas.push({x,y,z,from:code,to:32});});
   editSpace.data.clear();editSpace._b=null;
   if(!deltas.length)return;
   _pushToStack(deltas);
 }
-function undoableLoad(text,dims){
+// Replace the edit space via applyFn() and record the net change as ONE undo step.
+function undoableReplace(applyFn){
   _flushBurst();
   const before=new Map(editSpace.data);
-  editSpace.load(text,dims);
-  const after=new Map(editSpace.data);
+  applyFn();
   const deltas=[];
-  const allKeys=new Set([...before.keys(),...after.keys()]);
-  allKeys.forEach(k=>{const bv=before.get(k)??32,av=after.get(k)??32;if(bv!==av){const[x,y,z]=k.split('|').map(Number);deltas.push({x,y,z,from:bv,to:av});}});
+  new Set([...before.keys(),...editSpace.data.keys()]).forEach(k=>{
+    const bv=before.get(k)??32,av=editSpace.data.get(k)??32;
+    if(bv!==av){const{x,y,z}=_keyXYZ(k);deltas.push({x,y,z,from:bv,to:av});}
+  });
   if(deltas.length)_pushToStack(deltas);
 }
+function undoableLoad(text,dims){undoableReplace(()=>editSpace.load(text,dims));}
 function doUndo(){
   _flushBurst();
   if(undoPtr<0)return;
@@ -240,7 +246,11 @@ function newTab(){
 }
 function closeTab(i){
   if(tabs.length===1)return;
-  stopInterval();
+  // Only closing the ACTIVE tab interrupts a run; closing a background tab leaves the active tab's run alone.
+  if(i===activeTabIdx)stopInterval();
+  // Capture the active tab's live state (cursor, viewport, undoPtr, mode...) first: _loadTab below re-reads
+  // it from the Tab object, which is stale until _saveTab runs.
+  _saveTab(activeTabIdx);
   tabs.splice(i,1);
   if(activeTabIdx>=tabs.length)activeTabIdx=tabs.length-1;
   else if(activeTabIdx>i)activeTabIdx--;

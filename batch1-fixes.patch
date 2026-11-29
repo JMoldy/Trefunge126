@@ -1,0 +1,371 @@
+diff --git a/app-state.js b/app-state.js
+index 163d9da..63615db 100644
+--- a/app-state.js
++++ b/app-state.js
+@@ -105,24 +105,30 @@ function _commitPending(){
+   _pendingDeltas=null;
+ }
+ function _flushBurst(){clearTimeout(_burstTimer);_burstTimer=null;_commitPending();}
++// Parse a FungeSpace map key ("x|y" when z=0, "x|y|z" otherwise) into numbers. z MUST default to 0:
++// with z=undefined, FungeSpace._k files the restored cell under "x|y|0", a key nothing ever reads.
++function _keyXYZ(k){const[x,y,z=0]=k.split('|').map(Number);return{x,y,z};}
+ function undoableClear(){
+   _flushBurst();
+   const deltas=[];
+-  editSpace.data.forEach((code,k)=>{const[x,y,z]=k.split('|').map(Number);deltas.push({x,y,z,from:code,to:32});});
++  editSpace.data.forEach((code,k)=>{const{x,y,z}=_keyXYZ(k);deltas.push({x,y,z,from:code,to:32});});
+   editSpace.data.clear();editSpace._b=null;
+   if(!deltas.length)return;
+   _pushToStack(deltas);
+ }
+-function undoableLoad(text,dims){
++// Replace the edit space via applyFn() and record the net change as ONE undo step.
++function undoableReplace(applyFn){
+   _flushBurst();
+   const before=new Map(editSpace.data);
+-  editSpace.load(text,dims);
+-  const after=new Map(editSpace.data);
++  applyFn();
+   const deltas=[];
+-  const allKeys=new Set([...before.keys(),...after.keys()]);
+-  allKeys.forEach(k=>{const bv=before.get(k)??32,av=after.get(k)??32;if(bv!==av){const[x,y,z]=k.split('|').map(Number);deltas.push({x,y,z,from:bv,to:av});}});
++  new Set([...before.keys(),...editSpace.data.keys()]).forEach(k=>{
++    const bv=before.get(k)??32,av=editSpace.data.get(k)??32;
++    if(bv!==av){const{x,y,z}=_keyXYZ(k);deltas.push({x,y,z,from:bv,to:av});}
++  });
+   if(deltas.length)_pushToStack(deltas);
+ }
++function undoableLoad(text,dims){undoableReplace(()=>editSpace.load(text,dims));}
+ function doUndo(){
+   _flushBurst();
+   if(undoPtr<0)return;
+@@ -240,7 +246,11 @@ function newTab(){
+ }
+ function closeTab(i){
+   if(tabs.length===1)return;
+-  stopInterval();
++  // Only closing the ACTIVE tab interrupts a run; closing a background tab leaves the active tab's run alone.
++  if(i===activeTabIdx)stopInterval();
++  // Capture the active tab's live state (cursor, viewport, undoPtr, mode...) first: _loadTab below re-reads
++  // it from the Tab object, which is stale until _saveTab runs.
++  _saveTab(activeTabIdx);
+   tabs.splice(i,1);
+   if(activeTabIdx>=tabs.length)activeTabIdx=tabs.length-1;
+   else if(activeTabIdx>i)activeTabIdx--;
+diff --git a/autosave.js b/autosave.js
+index ea2aa72..62c6632 100644
+--- a/autosave.js
++++ b/autosave.js
+@@ -1,6 +1,6 @@
+ /* ═══════════════════════════════════════════════════════════
+    AUTOSAVE  (localStorage)
+-   Saves: tab code+names+breakpoints+viewport, blueprints,
++   Saves: tab code+names+notes+breakpoints+viewport, blueprints,
+           theme, options. Skips: runtime interpreter state,
+           undo history, trace logs.
+    Key: 'trefunge98_autosave'
+@@ -9,7 +9,20 @@ const AUTOSAVE_KEY='trefunge98_autosave';
+ let _autosaveTimer=null;
+ let _autosaveDirty=false;
+ let _autosaveEnabled=true;
+-let _hasUnsavedExport=false; // true after any edit, cleared on export or load
++// "Unsaved changes" tracking for the beforeunload prompt. Compares the CONTENT (cells, notes, tab names)
++// against a snapshot taken at the last export / file open / startup restore, so scrolling, cursor moves
++// and other refresh()es no longer count as changes.
++let _exportedSig=null;
++function _contentSig(){
++  return tabs.map((t,i)=>{
++    const sp=i===activeTabIdx?editSpace:t.editSpace,an=i===activeTabIdx?annotations:t.annotations;
++    const cells=[...sp.data.entries()].map(([k,v])=>k+'='+v).sort().join(';');
++    const notes=[...an.entries()].map(([k,a])=>k+'='+a.color+'|'+a.note).sort().join(';');
++    return t.name+'\n'+cells+'\n'+notes;
++  }).join('\n--\n');
++}
++function _markExported(){_exportedSig=_contentSig();}
++function _hasUnsavedChanges(){return _exportedSig!==_contentSig();}
+ 
+ function autosaveSerialize(){
+   // Flush active tab state into its Tab object first
+@@ -19,6 +32,7 @@ function autosaveSerialize(){
+     cells:[...t.editSpace.data.entries()].map(([k,v])=>{const parts=k.split('|').map(Number);return{x:parts[0],y:parts[1],z:parts[2]??0,v};}),
+     vx:t.vx,vy:t.vy,vz:t.vz,
+     cursorX:t.cursorX,cursorY:t.cursorY,cursorZ:t.cursorZ,
++    annotations:[...t.annotations.entries()].map(([k,a])=>{const[x,y,z=0]=k.split(',').map(Number);return{x,y,z,...a};}),
+     breakpoints:t.breakpoints,
+     traceGlobal:t.traceGlobal,
+     inputLine:t.inputLine,
+@@ -49,7 +63,12 @@ function autosaveRestore(json){
+   // Restore shared
+   if(shared.theme)applyTheme(shared.theme);
+   if(shared.cellSize){cellSize=shared.cellSize;document.getElementById('optCellSize').value=cellSize;document.getElementById('optCellSizeLabel').textContent=cellSize;}
+-  if(shared.uiScale)applyUIScale(shared.uiScale);
++  if(shared.uiScale){ // saved as a fraction (1.3); applyUIScale and the slider take percent
++    const pct=Math.round(shared.uiScale*100);
++    applyUIScale(pct);
++    const sl=document.getElementById('optUIScale'),lb=document.getElementById('optUIScaleLabel');
++    if(sl)sl.value=pct;if(lb)lb.textContent=pct+'%';
++  }
+   if(typeof shared.negSpace==='boolean'){negSpace=shared.negSpace;document.getElementById('chkNegSpace').checked=negSpace;}
+   if(shared.fungeDims){setDims(shared.fungeDims);}
+   if(typeof shared.showFlowGhost==='boolean'){showFlowGhost=shared.showFlowGhost;document.getElementById('chkFlowGhost').checked=showFlowGhost;_toggleBtn('btnFlowGhost',showFlowGhost);}
+@@ -64,6 +83,7 @@ function autosaveRestore(json){
+     if(td.cells)td.cells.forEach(({x,y,z,v})=>t.editSpace.set(x,y,z,v));
+     t.vx=td.vx??0;t.vy=td.vy??0;t.vz=td.vz??0;
+     t.cursorX=td.cursorX??null;t.cursorY=td.cursorY??null;t.cursorZ=td.cursorZ??null;
++    if(td.annotations)td.annotations.forEach(a=>t.annotations.set(`${a.x},${a.y},${a.z??0}`,{note:a.note||'',color:a.color||'#44cc88'}));
+     t.breakpoints=td.breakpoints??[];
+     t.traceGlobal=td.traceGlobal??false;
+     t.inputLine=td.inputLine??'';
+@@ -79,7 +99,6 @@ function autosaveRestore(json){
+ function triggerAutosave(){
+   if(!_autosaveEnabled)return;
+   _autosaveDirty=true;
+-  _hasUnsavedExport=true;
+   clearTimeout(_autosaveTimer);
+   _autosaveTimer=setTimeout(()=>{
+     if(!_autosaveDirty)return;
+@@ -110,7 +129,7 @@ window.addEventListener('beforeunload',e=>{
+   // Always do a final save attempt first
+   try{localStorage.setItem(AUTOSAVE_KEY,autosaveSerialize());_autosaveDirty=false;}catch(err){}
+   // Warn if there are unsaved changes (i.e. edits since last explicit export)
+-  if(_hasUnsavedExport){
++  if(_hasUnsavedChanges()){
+     e.preventDefault();
+     e.returnValue='You have unsaved changes. Are you sure you want to close?';
+     return e.returnValue;
+@@ -151,8 +170,9 @@ applyTheme('ocean');
+   }
+ }
+ 
++_markExported(); // baseline for the unsaved-changes prompt: whatever was just restored (or the blank start)
+ renderTabBar();
+-applyUIScale(115);
++applyUIScale(Math.round(uiScale*100)); // uiScale is 1.15 unless autosaveRestore changed it
+ if(!document.body.dataset.restored)applyPanelStates();
+ new ResizeObserver(()=>resizeCanvas()).observe(document.getElementById('gridwrap'));
+ renderWriteDirs();
+diff --git a/grid.js b/grid.js
+index bf3a243..15ebb7c 100644
+--- a/grid.js
++++ b/grid.js
+@@ -310,6 +310,7 @@ function drawGrid(){
+       }
+     }
+   }
++  drawPointerCrosshair();
+ }
+ // ── Context menu ─────────────────────────────────────────────────
+ const ctxMenu = document.getElementById('ctxmenu');
+@@ -417,18 +418,14 @@ document.addEventListener('pointerlockchange', () => {
+     _plX = canvas.width/2;
+     _plY = canvas.height/2;
+   }
++  drawGrid(); // show / clear the crosshair
+ });
+-
+-canvas.addEventListener('mousemove', e => {
+-  if(document.pointerLockElement === canvas) {
+-    _plX = Math.max(0, Math.min(canvas.width,  _plX + e.movementX));
+-    _plY = Math.max(0, Math.min(canvas.height, _plY + e.movementY));
+-  } else {
+-    const r = canvas.getBoundingClientRect();
+-    _plX = (e.clientX - r.left) / uiScale;
+-    _plY = (e.clientY - r.top)  / uiScale;
+-  }
+-});
++// Coalesce crosshair redraws to one per animation frame.
++let _plRedrawQueued=false;
++function _schedulePointerRedraw(){
++  if(_plRedrawQueued)return;_plRedrawQueued=true;
++  requestAnimationFrame(()=>{_plRedrawQueued=false;if(document.pointerLockElement===canvas)drawGrid();});
++}
+ 
+ // Tooltip for non-printing characters + annotation notes (after 2s of hover) + flow ghost hover tracking
+ const _tt=document.getElementById('celltooltip');
+@@ -468,15 +465,18 @@ function _updateCellTip(){
+   _tt.style.top=Math.max(4,Math.min(my-8,innerHeight-4-th))+'px';
+ }
+ canvas.addEventListener('mousemove',e=>{
++  const r=canvas.getBoundingClientRect();
+   if(document.pointerLockElement===canvas){
+-    _plX=Math.max(0,Math.min(canvas.width,_plX+e.movementX));
+-    _plY=Math.max(0,Math.min(canvas.height,_plY+e.movementY));
++    // Locked: integrate the movement deltas (viewport px, so divide by uiScale to get canvas px) into a virtual cursor.
++    _plX=Math.max(0,Math.min(canvas.width,_plX+e.movementX/uiScale));
++    _plY=Math.max(0,Math.min(canvas.height,_plY+e.movementY/uiScale));
++    _mouseClient={x:r.left+_plX*uiScale,y:r.top+_plY*uiScale};
++    _schedulePointerRedraw();
+   }else{
+-    const r=canvas.getBoundingClientRect();
+     _plX=(e.clientX-r.left)/uiScale;
+     _plY=(e.clientY-r.top)/uiScale;
++    _mouseClient={x:e.clientX,y:e.clientY};
+   }
+-  _mouseClient={x:e.clientX,y:e.clientY};
+   const{cx,cy}=canvasCell(e);
+   if(cx==null){_updateCellTip();if(_hoverCell){_hoverCell=null;if(showFlowGhost)drawGrid();}return;}
+   // Update hover cell for flow ghost
+@@ -495,8 +495,8 @@ document.addEventListener('keydown',e=>{
+   if(appMode!=='edit'||cursorX===null)return;
+   if(e.ctrlKey&&e.key==='Escape'){_gridFocused=false;canvas.blur();return;}
+   if(e.ctrlKey||e.metaKey){
+-    if(e.key==='z'&&!e.shiftKey){doUndo();e.preventDefault();return;}
+-    if(e.key==='y'||e.key==='Z'){doRedo();e.preventDefault();return;}
++    // Undo/redo are performed by the global Ctrl+Z/Y handler in ui.js. Doing it here as well ran it twice per keypress.
++    if((e.key==='z'&&!e.shiftKey)||e.key==='y'||e.key==='Z')return;
+     if(e.key==='c'){copySelection();e.preventDefault();return;}
+     if(e.key==='x'){copySelection();deleteSelection();e.preventDefault();return;}
+     if(e.key==='v'){pasteLastBlueprint();e.preventDefault();return;}
+@@ -541,7 +541,10 @@ document.addEventListener('keydown',e=>{
+   if(hw)triggerShake();
+   followCursor();refresh();
+ });
+-function canvasCell(e){const r=canvas.getBoundingClientRect();const mx=(e.clientX-r.left)/uiScale-28,my=(e.clientY-r.top)/uiScale-16;if(mx<0||my<0)return{cx:null,cy:null};return{cx:vx+Math.floor(mx/cellSize),cy:vy+Math.floor(my/cellSize)};}
++function canvasCell(e){const r=canvas.getBoundingClientRect();
++  // Under pointer lock the OS pointer is frozen (clientX/Y never change), so read the virtual cursor instead.
++  const locked=document.pointerLockElement===canvas;
++  const mx=(locked?_plX:(e.clientX-r.left)/uiScale)-28,my=(locked?_plY:(e.clientY-r.top)/uiScale)-16;if(mx<0||my<0)return{cx:null,cy:null};return{cx:vx+Math.floor(mx/cellSize),cy:vy+Math.floor(my/cellSize)};}
+ function pasteCharAtCursor(code){
+   if(appMode!=='edit')return;
+   const x=cursorX!==null?cursorX:vx,y=cursorY!==null?cursorY:vy,z=cursorZ!==null?cursorZ:vz;
+@@ -553,8 +556,10 @@ function pasteCharAtCursor(code){
+   }
+   refresh();
+ }
+-// ── Custom cursor ─────────────────────────────────────────
+-  if(document.getElementById('chkPointerLock')?.checked) {
++// ── Custom cursor (pointer-lock crosshair) ───────────────────
++// Drawn at the end of drawGrid(), and only while the pointer is actually locked (otherwise the OS cursor is visible).
++function drawPointerCrosshair(){
++  if(document.pointerLockElement === canvas) {
+     const cx = _plX, cy = _plY;
+     const isRun = appMode === 'run';
+     const color = isRun ? TC.accent || '#4488ff' : '#ffffff';
+@@ -587,3 +592,4 @@ function pasteCharAtCursor(code){
+     }
+     ctx.restore();
+   }
++}
+diff --git a/traceviewer.js b/traceviewer.js
+index 02ae138..4f9850d 100644
+--- a/traceviewer.js
++++ b/traceviewer.js
+@@ -113,17 +113,32 @@ function copySelection(){
+ }
+ function deleteSelection(){
+   _flushBurst();
+-  for(const k of selSet){const[x,y,z]=k.split(',').map(Number);editSpace.set(x,y,z,32);}
+-  _commitPending();
++  const deltas=[];
++  for(const k of selSet){
++    const[x,y,z]=k.split(',').map(Number);
++    const from=editSpace.get(x,y,z);
++    if(from!==32){editSpace.set(x,y,z,32);deltas.push({x,y,z,from,to:32});}
++  }
++  if(deltas.length)_pushToStack(deltas); // whole selection = one undo step
+   selSet=new Set();refresh();
+ }
++// Writes blueprint/clipboard cells at (ox,oy,oz) as ONE undo step. Shared by Ctrl+V and the blueprint-card Paste button.
++function pasteCells(cells,ox,oy,oz){
++  _flushBurst();
++  const deltas=[];
++  cells.forEach(c=>{
++    const tx=ox+c.dx,ty=oy+c.dy,tz=oz+c.dz;
++    if(negSpace||(tx>=0&&ty>=0&&tz>=0)){
++      const from=editSpace.get(tx,ty,tz);
++      if(from!==c.code){editSpace.set(tx,ty,tz,c.code);deltas.push({x:tx,y:ty,z:tz,from,to:c.code});}
++    }
++  });
++  if(deltas.length)_pushToStack(deltas);
++}
+ function pasteLastBlueprint(){
+   if(!_clipboard)return;
+-  const bp=_clipboard;
+   const ox=cursorX!==null?cursorX:vx,oy=cursorY!==null?cursorY:vy,oz=cursorZ!==null?cursorZ:vz;
+-  _flushBurst();
+-  bp.cells.forEach(c=>{const tx=ox+c.dx,ty=oy+c.dy,tz=oz+c.dz;if(negSpace||(tx>=0&&ty>=0&&tz>=0)){const from=editSpace.get(tx,ty,tz);editSpace.set(tx,ty,tz,c.code);if(from!==c.code){if(!_pendingDeltas)_pendingDeltas=[];_pendingDeltas.push({x:tx,y:ty,z:tz,from,to:c.code});}}});
+-  _commitPending();
++  pasteCells(_clipboard.cells,ox,oy,oz);
+   refresh();
+ }
+ // Dismiss blueprint popup on outside click
+diff --git a/ui.js b/ui.js
+index d3a6023..1c2b7b3 100644
+--- a/ui.js
++++ b/ui.js
+@@ -7,14 +7,17 @@ function ensureInterp(){
+   interp.onHalt=()=>{stopInterval();execMode='idle';refresh();};
+   appMode='run';document.getElementById('outpre').textContent='';_lastOutputLen=0;return interp;
+ }
+-function stopInterval(){if(itvId){clearInterval(itvId);cancelAnimationFrame(itvId);itvId=null;}if(window._museStop)window._museStop();}
++// itvId comes from setInterval OR requestAnimationFrame. Those id spaces are separate, so cancel with the matching call only:
++// clearInterval(rafId) can kill an unrelated timer that shares the number (autosave, undo-burst), and cancelAnimationFrame(timerId) an unrelated frame callback.
++let itvIsRaf=false;
++function stopInterval(){if(itvId){if(itvIsRaf)cancelAnimationFrame(itvId);else clearInterval(itvId);itvId=null;}if(window._museStop)window._museStop();}
+ function doStep(){ensureInterp();if(interp.paused)interp.paused=false;interp.step();refresh();}
+ function doWalk(){
+   if(execMode==='walking'){stopInterval();execMode='idle';refresh();return;}
+   clearTimeout(_autosaveTimer);_autosaveTimer=null;
+   stopInterval();ensureInterp();if(interp.paused)interp.paused=false;execMode='walking';
+   if(speed<=60){
+-    itvId=setInterval(()=>{if(!interp||interp.halted){stopInterval();execMode='idle';refresh();return;}if(interp.paused){stopInterval();execMode='idle';refresh();return;}interp.step();refresh();},1000/speed);
++    itvId=setInterval(()=>{if(!interp||interp.halted){stopInterval();execMode='idle';refresh();return;}if(interp.paused){stopInterval();execMode='idle';refresh();return;}interp.step();refresh();},1000/speed);itvIsRaf=false;
+   }else{
+     let acc=0,last=performance.now();
+     const tick=()=>{
+@@ -24,9 +27,9 @@ function doWalk(){
+       acc+=dt*speed/1000;const steps=Math.floor(acc);acc-=steps;
+       for(let i=0;i<steps;i++){interp.step();if(interp.halted||interp.paused)break;}
+       if(interp.paused){stopInterval();execMode='idle';refresh();return;}
+-      refresh();itvId=requestAnimationFrame(tick);
++      refresh();itvId=requestAnimationFrame(tick);itvIsRaf=true;
+     };
+-    itvId=requestAnimationFrame(tick);
++    itvId=requestAnimationFrame(tick);itvIsRaf=true;
+   }
+ }
+ function doRun(){
+@@ -39,12 +42,12 @@ function doRun(){
+     do{interp.step();}while(!interp.halted&&!interp.paused&&performance.now()<deadline);
+     if(interp.paused){stopInterval();execMode='idle';}
+     refresh();
+-  },16);
++  },16);itvIsRaf=false;
+ }
+ function doReset(){stopInterval();interp=null;execMode='idle';appMode='edit';tabs[activeTabIdx].interp=null;tabs[activeTabIdx].execMode='idle';tabs[activeTabIdx].appMode='edit';refresh();}
+ 
+ function loadFileText(text){
+-  try{if(text.trimStart().startsWith('{')){const obj=JSON.parse(text);if(obj.format==='trefunge98'&&Array.isArray(obj.cells)){undoableClear();obj.cells.forEach(({x,y,z,v})=>editSpace.set(x??0,y??0,z??0,v));annotations=new Map();if(obj.annotations)obj.annotations.forEach(a=>annotations.set(`${a.x},${a.y},${a.z}`,{note:a.note||'',color:a.color||'#44cc88'}));cursorX=null;selSet=new Set();refresh();return;}}}catch(e){}
++  try{if(text.trimStart().startsWith('{')){const obj=JSON.parse(text);if(obj.format==='trefunge98'&&Array.isArray(obj.cells)){undoableReplace(()=>{editSpace.data.clear();editSpace._b=null;obj.cells.forEach(({x,y,z,v})=>editSpace.set(x??0,y??0,z??0,v));});annotations=new Map();if(obj.annotations)obj.annotations.forEach(a=>annotations.set(`${a.x},${a.y},${a.z}`,{note:a.note||'',color:a.color||'#44cc88'}));cursorX=null;selSet=new Set();refresh();return;}}}catch(e){}
+   undoableLoad(text,fungeDims);cursorX=null;selSet=new Set();refresh();
+ }
+ 
+@@ -256,7 +259,7 @@ function renderBPs(){
+     previewWrap.addEventListener('mouseenter',e=>{popupTimer=setTimeout(()=>showBPPopup(bp,i,e),300);});
+     previewWrap.addEventListener('mouseleave',()=>{clearTimeout(popupTimer);});
+     const pasteBtn=document.createElement('button');pasteBtn.className='bppaste';pasteBtn.textContent=`⬇ Paste @ ${pLabel}`;
+-    pasteBtn.onclick=()=>{if(appMode!=='edit')return;const ox=cursorX!==null?cursorX:vx,oy=cursorY!==null?cursorY:vy,oz=cursorZ!==null?cursorZ:vz;_flushBurst();bp.cells.forEach(c=>{const tx=ox+c.dx,ty=oy+c.dy,tz=oz+c.dz;if(negSpace||(tx>=0&&ty>=0&&tz>=0))editSpace.set(tx,ty,tz,c.code);});_commitPending();refresh();};
++    pasteBtn.onclick=()=>{if(appMode!=='edit')return;const ox=cursorX!==null?cursorX:vx,oy=cursorY!==null?cursorY:vy,oz=cursorZ!==null?cursorZ:vz;pasteCells(bp.cells,ox,oy,oz);refresh();};
+     div.append(row,xrow,cnt,previewWrap,pasteBtn);cont.appendChild(div);
+   });
+ }
+@@ -475,12 +478,16 @@ document.getElementById('speedInput').oninput=e=>{speed=Math.max(1,Math.min(9999
+ document.getElementById('speedInput').onblur=e=>{const v=Math.max(1,Math.min(9999,parseInt(e.target.value)||1));speed=v;e.target.value=v;};
+ document.getElementById('btnAuto').onclick=()=>{autoDir=!autoDir;autoDirStringPaused=false;autoDirSkipNext=false;renderWriteDirs();canvas.focus();};
+ document.getElementById('btnLoad').onclick=()=>document.getElementById('fileInput').click();
+-document.getElementById('fileInput').onchange=e=>{const file=e.target.files[0];if(!file)return;const r=new FileReader();r.onload=ev=>{const bytes=new Uint8Array(ev.target.result);let s='';for(const b of bytes)s+=String.fromCharCode(b);loadFileText(s);tabs[activeTabIdx].name=file.name.replace(/\.(b98|json|txt)$/i,'');_hasUnsavedExport=false;renderTabBar();};r.readAsArrayBuffer(file);e.target.value='';};
++document.getElementById('fileInput').onchange=e=>{const file=e.target.files[0];if(!file)return;const r=new FileReader();r.onload=ev=>{const bytes=new Uint8Array(ev.target.result);let s=null;
++  // Our JSON saves are UTF-8 (notes can hold any text). Programs are raw bytes (one byte = one cell), so those are read byte-per-char.
++  try{const u=new TextDecoder('utf-8',{fatal:true}).decode(bytes);if(u.trimStart().startsWith('{')){const o=JSON.parse(u);if(o&&o.format==='trefunge98')s=u;}}catch(err){}
++  if(s===null){s='';for(const b of bytes)s+=String.fromCharCode(b);}
++  loadFileText(s);tabs[activeTabIdx].name=file.name.replace(/\.(b98|json|txt)$/i,'');_markExported();renderTabBar();};r.readAsArrayBuffer(file);e.target.value='';};
+ document.getElementById('btnClear').onclick=()=>{document.getElementById('btnClear').style.display='none';document.getElementById('clearconfirm').style.display='flex';};
+ document.getElementById('btnClearYes').onclick=()=>{undoableClear();cursorX=null;selSet=new Set();document.getElementById('btnClear').style.display='';document.getElementById('clearconfirm').style.display='none';refresh();};
+ document.getElementById('btnClearNo').onclick=()=>{document.getElementById('btnClear').style.display='';document.getElementById('clearconfirm').style.display='none';};
+-document.getElementById('btnExportB98').onclick=()=>{const base=tabs[activeTabIdx].name.replace(/\.b98$/i,'').replace(/[\\/:*?"<>|]/g,'_');const fn=prompt('Save as:',base+'.b98');if(fn){downloadText(editSpace.exportB98(),fn);_hasUnsavedExport=false;}};
+-document.getElementById('btnExportJSON').onclick=()=>{const base=tabs[activeTabIdx].name.replace(/\.json$/i,'').replace(/[\\/:*?"<>|]/g,'_');const fn=prompt('Save as:',base+'.json');if(fn){const obj=JSON.parse(editSpace.exportJSON());obj.annotations=[...annotations.entries()].map(([k,v])=>{const[x,y,z]=k.split(',').map(Number);return{x,y,z,...v};});downloadText(JSON.stringify(obj,null,2),fn);_hasUnsavedExport=false;}};
++document.getElementById('btnExportB98').onclick=()=>{const base=tabs[activeTabIdx].name.replace(/\.b98$/i,'').replace(/[\\/:*?"<>|]/g,'_');const fn=prompt('Save as:',base+'.b98');if(fn){downloadText(editSpace.exportB98(),fn);_markExported();}};
++document.getElementById('btnExportJSON').onclick=()=>{const base=tabs[activeTabIdx].name.replace(/\.json$/i,'').replace(/[\\/:*?"<>|]/g,'_');const fn=prompt('Save as:',base+'.json');if(fn){const obj=JSON.parse(editSpace.exportJSON());obj.annotations=[...annotations.entries()].map(([k,v])=>{const[x,y,z]=k.split(',').map(Number);return{x,y,z,...v};});downloadText(JSON.stringify(obj,null,2),fn);_markExported();}};
+ document.getElementById('btnZm').onclick=()=>{vz=negSpace?vz-1:Math.max(0,vz-1);if(cursorX!==null)cursorZ=vz;refresh();};
+ document.getElementById('btnZp').onclick=()=>{vz++;if(cursorX!==null)cursorZ=vz;refresh();};
+ document.getElementById('btnX10m').onclick=()=>{vx=negSpace?vx-10:Math.max(0,vx-10);refresh();};

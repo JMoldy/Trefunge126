@@ -1,6 +1,6 @@
 /* ═══════════════════════════════════════════════════════════
    AUTOSAVE  (localStorage)
-   Saves: tab code+names+breakpoints+viewport, blueprints,
+   Saves: tab code+names+notes+breakpoints+viewport, blueprints,
           theme, options. Skips: runtime interpreter state,
           undo history, trace logs.
    Key: 'trefunge98_autosave'
@@ -9,7 +9,20 @@ const AUTOSAVE_KEY='trefunge98_autosave';
 let _autosaveTimer=null;
 let _autosaveDirty=false;
 let _autosaveEnabled=true;
-let _hasUnsavedExport=false; // true after any edit, cleared on export or load
+// "Unsaved changes" tracking for the beforeunload prompt. Compares the CONTENT (cells, notes, tab names)
+// against a snapshot taken at the last export / file open / startup restore, so scrolling, cursor moves
+// and other refresh()es no longer count as changes.
+let _exportedSig=null;
+function _contentSig(){
+  return tabs.map((t,i)=>{
+    const sp=i===activeTabIdx?editSpace:t.editSpace,an=i===activeTabIdx?annotations:t.annotations;
+    const cells=[...sp.data.entries()].map(([k,v])=>k+'='+v).sort().join(';');
+    const notes=[...an.entries()].map(([k,a])=>k+'='+a.color+'|'+a.note).sort().join(';');
+    return t.name+'\n'+cells+'\n'+notes;
+  }).join('\n--\n');
+}
+function _markExported(){_exportedSig=_contentSig();}
+function _hasUnsavedChanges(){return _exportedSig!==_contentSig();}
 
 function autosaveSerialize(){
   // Flush active tab state into its Tab object first
@@ -19,6 +32,7 @@ function autosaveSerialize(){
     cells:[...t.editSpace.data.entries()].map(([k,v])=>{const parts=k.split('|').map(Number);return{x:parts[0],y:parts[1],z:parts[2]??0,v};}),
     vx:t.vx,vy:t.vy,vz:t.vz,
     cursorX:t.cursorX,cursorY:t.cursorY,cursorZ:t.cursorZ,
+    annotations:[...t.annotations.entries()].map(([k,a])=>{const[x,y,z=0]=k.split(',').map(Number);return{x,y,z,...a};}),
     breakpoints:t.breakpoints,
     traceGlobal:t.traceGlobal,
     inputLine:t.inputLine,
@@ -49,7 +63,12 @@ function autosaveRestore(json){
   // Restore shared
   if(shared.theme)applyTheme(shared.theme);
   if(shared.cellSize){cellSize=shared.cellSize;document.getElementById('optCellSize').value=cellSize;document.getElementById('optCellSizeLabel').textContent=cellSize;}
-  if(shared.uiScale)applyUIScale(shared.uiScale);
+  if(shared.uiScale){ // saved as a fraction (1.3); applyUIScale and the slider take percent
+    const pct=Math.round(shared.uiScale*100);
+    applyUIScale(pct);
+    const sl=document.getElementById('optUIScale'),lb=document.getElementById('optUIScaleLabel');
+    if(sl)sl.value=pct;if(lb)lb.textContent=pct+'%';
+  }
   if(typeof shared.negSpace==='boolean'){negSpace=shared.negSpace;document.getElementById('chkNegSpace').checked=negSpace;}
   if(shared.fungeDims){setDims(shared.fungeDims);}
   if(typeof shared.showFlowGhost==='boolean'){showFlowGhost=shared.showFlowGhost;document.getElementById('chkFlowGhost').checked=showFlowGhost;_toggleBtn('btnFlowGhost',showFlowGhost);}
@@ -64,6 +83,7 @@ function autosaveRestore(json){
     if(td.cells)td.cells.forEach(({x,y,z,v})=>t.editSpace.set(x,y,z,v));
     t.vx=td.vx??0;t.vy=td.vy??0;t.vz=td.vz??0;
     t.cursorX=td.cursorX??null;t.cursorY=td.cursorY??null;t.cursorZ=td.cursorZ??null;
+    if(td.annotations)td.annotations.forEach(a=>t.annotations.set(`${a.x},${a.y},${a.z??0}`,{note:a.note||'',color:a.color||'#44cc88'}));
     t.breakpoints=td.breakpoints??[];
     t.traceGlobal=td.traceGlobal??false;
     t.inputLine=td.inputLine??'';
@@ -79,7 +99,6 @@ function autosaveRestore(json){
 function triggerAutosave(){
   if(!_autosaveEnabled)return;
   _autosaveDirty=true;
-  _hasUnsavedExport=true;
   clearTimeout(_autosaveTimer);
   _autosaveTimer=setTimeout(()=>{
     if(!_autosaveDirty)return;
@@ -110,7 +129,7 @@ window.addEventListener('beforeunload',e=>{
   // Always do a final save attempt first
   try{localStorage.setItem(AUTOSAVE_KEY,autosaveSerialize());_autosaveDirty=false;}catch(err){}
   // Warn if there are unsaved changes (i.e. edits since last explicit export)
-  if(_hasUnsavedExport){
+  if(_hasUnsavedChanges()){
     e.preventDefault();
     e.returnValue='You have unsaved changes. Are you sure you want to close?';
     return e.returnValue;
@@ -151,8 +170,9 @@ applyTheme('ocean');
   }
 }
 
+_markExported(); // baseline for the unsaved-changes prompt: whatever was just restored (or the blank start)
 renderTabBar();
-applyUIScale(115);
+applyUIScale(Math.round(uiScale*100)); // uiScale is 1.15 unless autosaveRestore changed it
 if(!document.body.dataset.restored)applyPanelStates();
 new ResizeObserver(()=>resizeCanvas()).observe(document.getElementById('gridwrap'));
 renderWriteDirs();
