@@ -33,7 +33,6 @@ FP_REGISTRY.push(function(libs) {
       if (!target) { this._reflect(ip); return; }
       ip.toss.push(target.toss.pop());
       target._wakeup = true;
-      console.log('setting _wakeup on', target.id, target._wakeup);
     },
     80: ip => {                                                           // P push + wake
       const id = ip.toss.pop(), n = ip.toss.pop();
@@ -41,7 +40,6 @@ FP_REGISTRY.push(function(libs) {
       if (!target) { this._reflect(ip); return; }
       target.toss.push(n);
       target._wakeup = true;
-      console.log('setting _wakeup on', target.id);
     },
   });
 });

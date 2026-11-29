@@ -12,11 +12,11 @@
 
    A  add days    — (y m d n -- y' m' d')  add n days to date
    C  from JDN    — (jdn -- y m d)  convert Julian Day Number to date
-   D  difference  — (y2 m2 d2 y1 m1 d1 -- n)  days between dates (top date minus bottom date)
-                    Stack order: d1 is deepest, d2 is on top.
+   D  difference  — (y1 m1 d1 y2 m2 d2 -- n)  days between dates: first (deeper) date
+                    minus second (top) date. Jan 10 then Jan 1 gives 9.
    J  to JDN      — (y m d -- jdn)  convert date to Julian Day Number; reflects if invalid
-   T  from day-of-year — (y doy -- y m d)  1-indexed; reflects if year=0 or doy out of range
-   W  day of week — (y m d -- n)  0=Sunday through 6=Saturday (raw JDN mod 7)
+   T  from day-of-year — (y doy -- y m d)  0-indexed like Y (Jan 1 = 0); reflects if year=0 or doy out of range
+   W  day of week — (y m d -- n)  0=Monday through 6=Sunday (raw JDN mod 7)
    Y  day of year — (y m d -- n)  0-indexed; reflects if invalid date */
 FP_REGISTRY.push(function(libs) {
 
@@ -74,16 +74,16 @@ FP_REGISTRY.push(function(libs) {
       if (!validDate(y, m, d)) { this._reflect(ip); return; }
       ip.toss.push(toJD(y, m, d));
     },
-    84: ip => {                                                           // T from day-of-year (1-indexed)
+    84: ip => {                                                           // T from day-of-year (0-indexed, inverse of Y)
       const doy = ip.toss.pop(), y = ip.toss.pop();
       if (y === 0) { this._reflect(ip); return; }
       const jan1   = toJD(y, 1, 1);
-      const maxDoy = toJD(y, 12, 31) - jan1 + 1;
-      if (doy < 1 || doy > maxDoy) { this._reflect(ip); return; }
-      const r = fromJD(jan1 + doy); // doy is 1-indexed, JDN is absolute
+      const yearLen = toJD(y, 12, 31) - jan1 + 1;     // 365 or 366
+      if (doy < 0 || doy >= yearLen) { this._reflect(ip); return; }
+      const r = fromJD(jan1 + doy); // doy is 0-indexed (Jan 1 = 0), JDN is absolute
       ip.toss.push(r.y); ip.toss.push(r.m); ip.toss.push(r.d);
     },
-    87: ip => {                                                           // W day of week (0=Sun)
+    87: ip => {                                                           // W day of week (0=Mon)
       const d = ip.toss.pop(), m = ip.toss.pop(), y = ip.toss.pop();
       ip.toss.push(toJD(y, m, d) % 7);
     },

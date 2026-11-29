@@ -27,14 +27,15 @@
    X  (n -- n)      Exponential (e^n)
    Y  (x y -- n)    x to the power of y
    Z  (n -- n)      Push constant n from table:
-                    0=π  1=e  2=φ  3=√2  4=√3  5=ln2  6=ln10  7=τ */
+                    0=π  1=τ  2=e  3=φ  4=√2  5=√3  6=√5  7=ln2  8=ln10
+                    9=log₂e  10=log₁₀e  11=1/π  12=1/√2  13=ε (float64) */
 FP_REGISTRY.push(function(libs) {
 
   const _buf = new ArrayBuffer(8);
   const _f64 = new Float64Array(_buf);
   const _i32 = new Int32Array(_buf);
 
-  // Pack a JS number into two stack integers (high word on top)
+  // Pack a JS number into two stack integers (low word on top, high word below)
   const pushD = (ip, f) => {
     _f64[0] = f;
    ip.toss.push(_i32[1]); // high word below
@@ -74,7 +75,7 @@ const CONSTS = [
     70: ip => { pushD(ip, ip.toss.pop()); },                              // F int to double
     71: ip => { pushD(ip, Math.atan(popD(ip))); },                        // G arctan
     72: ip => { pushD(ip, Math.acos(popD(ip))); },                        // H arccos
-    73: ip => { ip.toss.push(Math.floor(popD(ip))); },                   // I double to int
+    73: ip => { ip.toss.push(Math.trunc(popD(ip)) | 0); },              // I double to int (truncate toward zero)
     75: ip => {                                                            // K natural log
       pushD(ip, Math.log(popD(ip)));
     },

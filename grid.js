@@ -319,13 +319,14 @@ function showCtxMenu(e) {
   const {cx, cy} = canvasCell(e);
   if (cx === null) return;
   _ctxCell = {x: cx, y: cy, z: vz};
+  // Capture the cell now: ctxItem's onclick calls hideCtxMenu() (which nulls _ctxCell) before the item's fn runs.
+  const cell = _ctxCell;
   ctxMenu.innerHTML = '<div style="padding:2px 10px;color:var(--text-muted);font-size:0.78em">'+cx+','+cy+','+vz+'</div><hr style="border-color:var(--border);margin:3px 0">';
   // items  go here
-  ctxMenu.innerHTML = '<div style="padding:2px 10px;color:var(--text-muted);font-size:0.78em">'+cx+','+cy+','+vz+'</div><hr style="border-color:var(--border);margin:3px 0">';
-  ctxItem('Add/Edit Note  Ctrl+M', () => openNoteEditor(_ctxCell.x, _ctxCell.y, _ctxCell.z));
-  ctxItem('Toggle Breakpoint  Ctrl+B', () => toggleBreakpoint(_ctxCell.x, _ctxCell.y, _ctxCell.z));
+  ctxItem('Add/Edit Note  Ctrl+M', () => openNoteEditor(cell.x, cell.y, cell.z));
+  ctxItem('Toggle Breakpoint  Ctrl+B', () => toggleBreakpoint(cell.x, cell.y, cell.z));
   ctxItem('Edit Breakpoint  Ctrl+⇧B', () => {
-    const bp=breakpoints.find(b=>b.x===_ctxCell.x&&b.y===_ctxCell.y&&b.z===_ctxCell.z);
+    const bp=breakpoints.find(b=>b.x===cell.x&&b.y===cell.y&&b.z===cell.z);
     if(bp)openBpConfig(bp);
   });
   if(selSet.size>1){

@@ -56,8 +56,9 @@ FP_REGISTRY.push(function(libs) {
       pushStr(ip, r);
     },
     76: ip => {                                                          // L long (two-word)
-      _i32[0] = ip.toss.pop(); _i32[1] = ip.toss.pop();
-      const v = _f64[0]; // borrow the 64-bit view for the combined long
+      const lo = ip.toss.pop(), hi = ip.toss.pop();   // low word on top, high word below
+      // combine into a signed 64-bit integer (a plain Number is exact up to 2^53)
+      const v = Number(BigInt.asIntN(64, (BigInt(hi) << 32n) | BigInt(lo >>> 0)));
       const f = popStr(ip);
       const r = fmt(f, v);
       if (r === null) { this._reflect(ip); return; }

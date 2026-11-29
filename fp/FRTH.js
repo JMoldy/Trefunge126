@@ -8,12 +8,12 @@
    R  rot    — rotate top three: (a b c -- b c a)
 
    L (roll) semantics:
-     Positive n: lift the nth item from the top (1-indexed) to the top.
-       n=1 = no-op, n=2 = swap, n=3 = rot.
-       e.g. n=3 on [..., a, b, c, d, e] (top=e): removes c, pushes it → [..., a, b, d, e, c]
+     Positive n: lift the item n places below the top (0-indexed: 0 = top) to the top.
+       n=1 = swap, n=2 = rot (a b c -- b c a).
+       e.g. n=3 on [..., a, b, c, d, e] (top=e): removes b, pushes it → [..., a, c, d, e, b]
      Negative n: bury the top item |n| positions below the new top.
        n=-1 = swap, n=-2 = insert two below top, etc.
-     n=0: no-op. */
+     n=0: no-op (the top item is already on top). */
 FP_REGISTRY.push(function(libs) {
   libs.set(0x46525448, {
     68: ip => ip.toss.push(ip.toss.d.length),                            // D depth

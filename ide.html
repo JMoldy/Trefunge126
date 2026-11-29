@@ -203,6 +203,7 @@ canvas.bpcanvas{display:block;margin:3px 0;border:1px solid var(--border);max-he
   font-size:0.72em;color:var(--text-muted);margin-bottom:3px}
 
 /* In-line note boxes */
+#noteModal{display:none}
 #noteModal.open{display:flex}
 .note-color-swatch.active{border-color:var(--text) !important}
 .note-color-swatch:hover{opacity:0.8}
@@ -214,7 +215,7 @@ canvas.bpcanvas{display:block;margin:3px 0;border:1px solid var(--border);max-he
 /* ── Trace dump modal ── */
 #traceDumpModal{display:none;position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:8000;align-items:center;justify-content:center}
 #traceDumpModal.open{display:flex}
-#traceDumpInner{background:var(--bg1);border:1px solid var(--border);border-radius:4px;
+#traceDumpBox{background:var(--bg1);border:1px solid var(--border);border-radius:4px;
   padding:14px;width:560px;max-width:96vw;max-height:80vh;display:flex;flex-direction:column;gap:8px}
 #traceDumpTA{flex:1;min-height:200px;background:var(--input-bg);border:1px solid var(--border);
   color:var(--text);font-family:monospace;font-size:0.78em;padding:6px;resize:vertical}
@@ -537,7 +538,7 @@ canvas.bpcanvas{display:block;margin:3px 0;border:1px solid var(--border);max-he
   </div>
 </div>
 
-<div id="noteModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:9000;align-items:center;justify-content:center">
+<div id="noteModal" style="position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:9000;align-items:center;justify-content:center">
   <div style="background:var(--bg1);border:1px solid var(--border);border-radius:var(--btn-radius,3px);padding:14px;width:300px;display:flex;flex-direction:column;gap:8px">
     <div style="font-size:0.82em;font-weight:bold;color:var(--text-dim)">Cell Note</div>
     <textarea id="noteTA" rows="4" placeholder="Note…" style="background:var(--input-bg);border:1px solid var(--border);color:var(--text);font-family:inherit;font-size:0.82em;padding:4px 6px;border-radius:3px;resize:vertical"></textarea>

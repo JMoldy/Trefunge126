@@ -30,7 +30,7 @@ FP_REGISTRY.push(function(libs) {
     },
     78: ip => {                                                           // N reverse top n
       const n = ip.toss.pop(), d = ip.toss.d;
-      const seg = d.splice(d.length - n).reverse();
+      const seg = d.splice(Math.max(0, d.length - n)).reverse();
       seg.forEach(v => d.push(v));
     },
     82: ip => ip.toss.d.reverse(),                                        // R reverse all

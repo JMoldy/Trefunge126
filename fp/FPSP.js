@@ -98,7 +98,7 @@ FP_REGISTRY.push(function(libs) {
     90: ip => {                                                            // Z constants table
       const n = (ip.toss.pop());
       if (n < 0 || n >= CONSTS.length) { this._reflect(ip); return; }
-      ip.toss.push(CONSTS[n]);
+      ip.toss.push(If(CONSTS[n]));
     }
   });
 });
