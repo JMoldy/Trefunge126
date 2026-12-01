@@ -23,6 +23,182 @@ function resizeCanvas(){
 
 function hslAlpha(hsl,a){return hsl.replace('hsl(','hsla(').replace(')',`,${a})`)}
 
+// ── Flow ghost ───────────────────────────────────────────────
+// Direction characters and the funge delta each sets (matches the interpreter: h is +z, l is -z).
+const _GHOST_DIR={62:[1,0,0],60:[-1,0,0],94:[0,-1,0],118:[0,1,0],104:[0,0,1],108:[0,0,-1]};   // > < ^ v h l
+// Branches: the axis they act along and the sign of the NON-ZERO branch (_ and | send non-zero to -x / -y, m sends it to +z).
+const _GHOST_IF={95:{ax:0,nz:-1},124:{ax:1,nz:-1},109:{ax:2,nz:1}};                              // _ | m
+// Anything that redirects, branches or ends an IP stops a ray: > < ^ v h l | _ m w [ ] ? r @ q j x
+const _GHOST_TERM=new Set([62,60,94,118,104,108,124,95,109,119,91,93,63,114,64,113,106,120]);
+function drawFlowGhost(space,H){
+  const A=viewAxes(),O=_anchor(),CELL=cellSize,rW=28,rH=16;
+  const add=(p,d,n=1)=>[p[0]+d[0]*n,p[1]+d[1]*n,p[2]+d[2]*n];
+  const get=p=>space.get(p[0],p[1],p[2]);
+  const unit=(ax,sg)=>{const d=[0,0,0];d[ax]=sg;return d;};
+  const inPlane=d=>d[A.s]===0;
+  const cellCx=p=>({px:rW+(p[A.h]-O[A.h])*CELL+CELL/2,py:rH+(p[A.v]-O[A.v])*CELL+CELL/2});
+  const seg=(p,q)=>{const{px:x1,py:y1}=cellCx(p),{px:x2,py:y2}=cellCx(q);return{x1,y1,x2,y2};};
+
+  // Outbound trace: returns array of chains [ [seg,...], ... ]
+  // Special cells:
+  //   # — end chain on #, skip one cell, recurse (gap in line)
+  //   ; — end chain on ;, scan invisibly to closing ;, recurse
+  //   " — draw through everything until closing ", then recurse normally
+  function traceRay(sp,d,maxSteps=200,depth=0){
+    if(depth>50)return[];
+    const segs=[];let cp=sp;
+    for(let i=0;i<maxSteps;i++){
+      const np=add(cp,d),nc=get(np);
+      if(nc===35){
+        // Draw to #, gap over skipped cell, recurse
+        segs.push(seg(cp,np));
+        const lp=add(np,d,2),lc=get(lp);
+        if(_GHOST_TERM.has(lc)&&lc!==35)return segs.length?[segs]:[];
+        const rest=traceRay(lp,d,maxSteps,depth+1);
+        return segs.length?[segs,...rest]:rest;
+      }
+      if(nc===59){
+        // Draw to ;, scan invisibly to closing ;, recurse
+        segs.push(seg(cp,np));
+        let tp=add(np,d);
+        for(let j=0;j<maxSteps;j++){
+          if(get(tp)===59){
+            const rest=traceRay(add(tp,d),d,maxSteps,depth+1);
+            return segs.length?[segs,...rest]:rest;
+          }
+          tp=add(tp,d);
+        }
+        return segs.length?[segs]:[];
+      }
+      if(nc===34){
+        // Draw to opening ", then draw through string contents to closing ", then recurse normally
+        segs.push(seg(cp,np));
+        let tp=add(np,d);
+        for(let j=0;j<maxSteps;j++){
+          const sc=get(tp);
+          segs.push(seg(add(tp,d,-1),tp));
+          if(sc===34){
+            const rest=traceRay(add(tp,d),d,maxSteps,depth+1);
+            return segs.length?[segs,...rest]:rest;
+          }
+          tp=add(tp,d);
+        }
+        return segs.length?[segs]:[];
+      }
+      segs.push(seg(cp,np));
+      cp=np;
+      if(_GHOST_TERM.has(nc))break;
+    }
+    return segs.length?[segs]:[];
+  }
+
+  // Inbound trace: walks outward from the hovered cell (direction d) looking for things pointing at us.
+  // ; toggles "tunnel mode" — inside a tunnel, directors are ignored (we're behind a ;).
+  // " toggles "string mode" — inside a string, directors are also ignored.
+  // # mid-path is drawn through (provenance tracing). Single # adjacent to us terminates.
+  function traceIncoming(d,maxSteps=200){
+    // d points away from us, so a cell that feeds us has to send the IP along -d
+    const pointsAtUs=nc=>{
+      const dv=_GHOST_DIR[nc];
+      if(dv&&dv[0]===-d[0]&&dv[1]===-d[1]&&dv[2]===-d[2])return{kind:'cardinal'};
+      const f=_GHOST_IF[nc];
+      if(f&&d[f.ax]!==0)return{kind:'branch',nonzero:-d[f.ax]===f.nz};   // the branch that points back at us: non-zero or zero?
+      return null;
+    };
+    // Single # immediately adjacent: IP skips us, no feed
+    // ## immediately adjacent: cancels, IP lands on us, proceed
+    if(get(add(H,d))===35){
+      if(get(add(H,d,2))!==35)return null;
+    }
+    const segs=[];
+    let cp=H;
+    let tunneled=false; // inside ; ... ; section
+    let stringed=false; // inside " ... " section
+    for(let i=0;i<maxSteps;i++){
+      const np=add(cp,d),nc=get(np);
+      segs.push(seg(cp,np));
+      cp=np;
+      if(nc===59){tunneled=!tunneled;continue;}  // ; toggles tunnel mode
+      if(nc===34){stringed=!stringed;continue;}  // " toggles string mode
+      if(tunneled)continue;                       // inside tunnel: skip checks
+      if(stringed)continue;                       // inside string: draw but skip checks
+      const hit=pointsAtUs(nc);
+      if(hit)return{chains:[segs],hit};
+      if(_GHOST_TERM.has(nc))break;
+    }
+    return null;
+  }
+
+  // Draws an array of chains — each as a separate continuous polyline.
+  function drawTrace(chains,dashed,alpha){
+    if(!chains.length)return;
+    ctx.save();
+    ctx.globalAlpha=alpha;
+    ctx.lineWidth=2;
+    ctx.lineCap='round';
+    if(dashed)ctx.setLineDash([4,5]);else ctx.setLineDash([]);
+    for(const segs of chains){
+      if(!segs.length)continue;
+      ctx.beginPath();
+      ctx.moveTo(segs[0].x1,segs[0].y1);
+      segs.forEach(s=>ctx.lineTo(s.x2,s.y2));
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  const GHOST_COLOR='rgba(255,200,80,1)';
+  const SOLID_COLOR='rgba(100,220,255,1)';   // non-zero branch
+  const DASH_COLOR ='rgba(255,120,120,1)';   // zero branch
+
+  // A path that leaves the slice can't be drawn on it, so it ends in a ring on the cell, labelled with the axis it leaves along
+  // (+Z, ±Y ...). Only axes this fungeoid has are offered.
+  const leaves=[];
+  const out=(d,color,dashed,alpha)=>{
+    if(inPlane(d)){ctx.strokeStyle=color;drawTrace(traceRay(H,d),dashed,alpha);}
+    else{const ax=d.findIndex(v=>v!==0);if(ax<fungeDims)leaves.push({ax,sg:d[ax],color,dashed,alpha});}
+  };
+
+  // ── Outgoing traces ──────────────────────────────────────────
+  const code=get(H);
+  const dir=_GHOST_DIR[code],br=_GHOST_IF[code];
+  if(dir)out(dir,GHOST_COLOR,false,0.55);                                       // > < ^ v h l
+  else if(br){                                                                  // _ | m
+    out(unit(br.ax,br.nz),SOLID_COLOR,false,0.65);                              // non-zero
+    out(unit(br.ax,-br.nz),DASH_COLOR,true,0.65);                               // zero
+  }
+  else if(code===119){                                                          // w turns in the funge xy plane
+    for(const d of[[1,0,0],[-1,0,0],[0,-1,0],[0,1,0]])out(d,GHOST_COLOR,false,0.4);
+  }
+  if(leaves.length){
+    const{px,py}=cellCx(H),both=leaves.some(a=>leaves.some(b=>b.ax===a.ax&&b.sg!==a.sg));
+    const labels=[...new Set(leaves.map(l=>both&&leaves.filter(m=>m.ax===l.ax).length>1?'±'+AXIS_NAMES[l.ax]:(l.sg>0?'+':'−')+AXIS_NAMES[l.ax]))];
+    ctx.save();
+    ctx.globalAlpha=leaves[0].alpha;ctx.strokeStyle=leaves[0].color;ctx.fillStyle=leaves[0].color;ctx.lineWidth=2;
+    ctx.setLineDash(leaves[0].dashed?[3,3]:[]);
+    ctx.beginPath();ctx.arc(px,py,CELL*0.44,0,Math.PI*2);ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.font=`bold ${Math.max(8,Math.round(CELL*0.3))}px monospace`;ctx.textAlign='center';
+    ctx.fillText(labels.join(' '),px,py+CELL*0.5+Math.max(8,Math.round(CELL*0.3)));
+    ctx.restore();
+  }
+
+  // ── Incoming traces: look outward along the four in-plane directions ───
+  for(const d of[unit(A.h,1),unit(A.h,-1),unit(A.v,1),unit(A.v,-1)]){
+    const result=traceIncoming(d);
+    if(!result)continue;
+    const{chains,hit}=result;
+    if(hit.kind==='cardinal'){
+      ctx.strokeStyle=GHOST_COLOR;
+      drawTrace(chains,true,0.45);
+    }
+    else{
+      ctx.strokeStyle=hit.nonzero?SOLID_COLOR:DASH_COLOR;
+      drawTrace(chains,true,0.55);
+    }
+  }
+}
+
 function drawGrid(){
   const CELL=cellSize;
   const space=appMode==='run'&&interp?interp.space:editSpace;
@@ -37,12 +213,13 @@ function drawGrid(){
   //   XY: horizontal=X, vertical=Y
   //   XZ: horizontal=X, vertical=Z
   //   YZ: horizontal=Y, vertical=Z
-  const _axisH = viewMode==='yz' ? 'Y' : 'X';
-  const _axisV = viewMode==='xy' ? 'Y' : 'Z';
+  const _a=viewAxes(),_o=_anchor();
+  const _axisH = AXIS_NAMES[_a.h];
+  const _axisV = AXIS_NAMES[_a.v];
 
   ctx.font=`${rulerFs}px monospace`;
-  for(let c=0;c<cols;c++){const wx=viewCoords(c,0).x;const wl=viewMode==='yz'?viewCoords(c,0).y:wx;if(wl%5===0){ctx.fillStyle=wl%10===0?TC.rulerMaj:TC.rulerMin;ctx.textAlign='center';ctx.fillText(String(wl),rW+c*CELL+CELL/2,12);}}
-  for(let r=0;r<rows;r++){const wl=viewMode==='xy'?viewCoords(0,r).y:viewCoords(0,r).z;if(wl%5===0){ctx.fillStyle=wl%10===0?TC.rulerMaj:TC.rulerMin;ctx.textAlign='right';ctx.fillText(String(wl),rW-3,rH+r*CELL+CELL/2+4);}}
+  for(let c=0;c<cols;c++){const wl=_o[_a.h]+c;if(wl%5===0){ctx.fillStyle=wl%10===0?TC.rulerMaj:TC.rulerMin;ctx.textAlign='center';ctx.fillText(String(wl),rW+c*CELL+CELL/2,12);}}
+  for(let r=0;r<rows;r++){const wl=_o[_a.v]+r;if(wl%5===0){ctx.fillStyle=wl%10===0?TC.rulerMaj:TC.rulerMin;ctx.textAlign='right';ctx.fillText(String(wl),rW-3,rH+r*CELL+CELL/2+4);}}
 
   // Axis name labels sit in the blank corner cell (top-left, rW x rH pixels)
   ctx.fillStyle=TC.rulerMaj;
@@ -52,8 +229,10 @@ function drawGrid(){
   for(let r=0;r<rows;r++){
     for(let c=0;c<cols;c++){
       const {x,y,z}=viewCoords(c,r);        // real funge coords for ipAt, sel, cursor
+      // Cells this fungeoid doesn't have (every row but y=0 in Unefunge) are left blank and can't be edited
+      if(fungeDims<2&&y!==0)continue;
       const ip=ipAt.get(`${x}|${y}|${z}`);
-      const code=viewGet(vx+c,vy+r,vz);     // screen coords — viewGet remaps internally
+      const code=space.get(x,y,z);
       const isSel=selSet.has(`${x},${y},${z}`);
       const isCur=cursorX===x&&cursorY===y&&cursorZ===z;
       const px=rW+c*CELL,py=rH+r*CELL;
@@ -62,10 +241,13 @@ function drawGrid(){
       // Find highlight
       const isFindMatch=findChar!==null&&code===findChar;
       if(isFindMatch)bg='rgba(255,220,0,0.22)';
+      // | _ m whose axis differs from what the glyph shows in this view: inverted tile (theme text colour as background)
+      const hl=code!==32&&branchDiffers(code);
+      if(hl)bg=TC.cellText;
       ctx.fillStyle=bg;ctx.fillRect(px+sx,py+sy,CELL,CELL);
       ctx.strokeStyle=isCur?TC.cursorBorder:isSel?TC.selBorder:isFindMatch?'rgba(255,200,0,0.8)':ip?hslAlpha(ip.color,0.4):TC.cellBorder;
-      ctx.lineWidth=isFindMatch?1.5:1;ctx.strokeRect(px+sx+.5,py+sy+.5,CELL-1,CELL-1);ctx.lineWidth=1;
-      if(code!==32){const dc=viewRemapChar(code);const ch=dc>=33&&dc<127?String.fromCharCode(dc):'·';ctx.fillStyle=ip?ip.color:(code>127||code<32)?TC.cellSpecial:TC.cellText;ctx.fillText(ch,px+sx+CELL/2,py+sy+CELL/2+4);}
+      ctx.lineWidth=isFindMatch?1.5:(hl&&(isCur||isSel))?2:1;ctx.strokeRect(px+sx+.5,py+sy+.5,CELL-1,CELL-1);ctx.lineWidth=1;
+      if(code!==32){const dc=viewRemapChar(code);const ch=dc>=33&&dc<127?String.fromCharCode(dc):'·';ctx.fillStyle=hl?TC.bg:ip?ip.color:(code>127||code<32)?TC.cellSpecial:TC.cellText;ctx.fillText(ch,px+sx+CELL/2,py+sy+CELL/2+4);}
       if(ip){ctx.fillStyle=ip.color;ctx.beginPath();ctx.arc(px+sx+CELL-4,py+sy+4,2.5,0,Math.PI*2);ctx.fill();}
       // Breakpoint marker
       const hasBp=breakpoints.some(bp=>bp.x===x&&bp.y===y&&bp.z===z&&bp.enabled);
@@ -120,195 +302,11 @@ function drawGrid(){
     });
   }
 // ── Flow ghost overlay ──────────────────────────────────────
+  // Works in every view: the paths are worked out in funge coordinates from what the stored characters do (not from how the
+  // display remap draws them) and then drawn on the cells of the current slice.
   if(showFlowGhost&&appMode==='edit'&&_hoverCell){
-    const{hx,hy}=_hoverCell;
-    const code=viewGet(hx,hy,vz);
-    const rW=28,rH=16;
-
-    const TERMINATORS=new Set([62,60,94,118,124,95,109,119,91,93,63,114,64,113,106,120]);
-
-    const cellCx=(x,y)=>({px:rW+(x-vx)*CELL+CELL/2,py:rH+(y-vy)*CELL+CELL/2});
-
-    // Outbound trace: returns array of chains [ [seg,...], ... ]
-    // Special cells:
-    //   # — end chain on #, skip one cell, recurse (gap in line)
-    //   ; — end chain on ;, scan invisibly to closing ;, recurse
-    //   " — draw through everything until closing ", then recurse normally
-    function traceRay(sx,sy,ddx,ddy,maxSteps=200,depth=0){
-      if(depth>50)return[];
-      const segs=[];let cx=sx,cy=sy;
-      for(let i=0;i<maxSteps;i++){
-        const nx=cx+ddx,ny=cy+ddy;
-        const nc=space.get(nx,ny,vz);
-        const{px:x1,py:y1}=cellCx(cx,cy);
-        const{px:x2,py:y2}=cellCx(nx,ny);
-
-        if(nc===35){
-          // Draw to #, gap over skipped cell, recurse
-          segs.push({x1,y1,x2,y2});
-          const lx=nx+ddx*2,ly=ny+ddy*2;
-          const lc=space.get(lx,ly,vz);
-          if(TERMINATORS.has(lc)&&lc!==35) return segs.length?[segs]:[];
-          const rest=traceRay(lx,ly,ddx,ddy,maxSteps,depth+1);
-          return segs.length?[segs,...rest]:rest;
-        }
-
-        if(nc===59){
-          // Draw to ;, scan invisibly to closing ;, recurse
-          segs.push({x1,y1,x2,y2});
-          let tx=nx+ddx,ty=ny+ddy;
-          for(let j=0;j<maxSteps;j++){
-            if(space.get(tx,ty,vz)===59){
-              const rest=traceRay(tx+ddx,ty+ddy,ddx,ddy,maxSteps,depth+1);
-              return segs.length?[segs,...rest]:rest;
-            }
-            tx+=ddx; ty+=ddy;
-          }
-          return segs.length?[segs]:[];
-        }
-
-        if(nc===34){
-          // Draw to opening ", then draw through string contents to closing ",
-          // then recurse normally
-          segs.push({x1,y1,x2,y2});
-          let tx=nx+ddx,ty=ny+ddy;
-          for(let j=0;j<maxSteps;j++){
-            const sc=space.get(tx,ty,vz);
-            const{px:sx1,py:sy1}=cellCx(tx-ddx,ty-ddy);
-            const{px:sx2,py:sy2}=cellCx(tx,ty);
-            segs.push({x1:sx1,y1:sy1,x2:sx2,y2:sy2});
-            if(sc===34){
-              const rest=traceRay(tx+ddx,ty+ddy,ddx,ddy,maxSteps,depth+1);
-              return segs.length?[segs,...rest]:rest;
-            }
-            tx+=ddx; ty+=ddy;
-          }
-          return segs.length?[segs]:[];
-        }
-
-        segs.push({x1,y1,x2,y2});
-        cx=nx;cy=ny;
-        if(TERMINATORS.has(nc))break;
-      }
-      return segs.length?[segs]:[];
-    }
-
-    // Inbound trace: walks outward from hovered cell looking for things pointing at us.
-    // ; toggles "tunnel mode" — inside a tunnel, directors are ignored (we're behind a ;).
-    // " toggles "string mode" — inside a string, directors are also ignored.
-    // # mid-path is drawn through (provenance tracing). Single # adjacent to us terminates.
-    function traceIncoming(ddx,ddy,maxSteps=200){
-      const pointsAtUs=nc=>{
-        if(ddx=== 1&&nc===60) return'cardinal';
-        if(ddx===-1&&nc===62) return'cardinal';
-        if(ddy=== 1&&nc===94) return'cardinal';
-        if(ddy===-1&&nc===118)return'cardinal';
-        if(ddy!==0&&nc===124) return'pipe';
-        if(ddx!==0&&nc===95)  return'underscore';
-        return null;
-      };
-
-      // Single # immediately adjacent: IP skips us, no feed
-      // ## immediately adjacent: cancels, IP lands on us, proceed
-      const adj=space.get(hx+ddx,hy+ddy,vz);
-      if(adj===35){
-        if(space.get(hx+ddx*2,hy+ddy*2,vz)!==35) return null;
-      }
-
-      const segs=[];
-      let cx=hx,cy=hy;
-      let tunneled=false; // inside ; ... ; section
-      let stringed=false; // inside " ... " section
-
-      for(let i=0;i<maxSteps;i++){
-        const nx=cx+ddx,ny=cy+ddy;
-        const nc=space.get(nx,ny,vz);
-        const{px:x1,py:y1}=cellCx(cx,cy);
-        const{px:x2,py:y2}=cellCx(nx,ny);
-        segs.push({x1,y1,x2,y2});
-        cx=nx; cy=ny;
-
-        if(nc===59){ tunneled=!tunneled; continue; } // ; toggles tunnel mode
-        if(nc===34){ stringed=!stringed; continue; } // " toggles string mode
-
-        if(tunneled){ cx=nx; cy=ny; continue; }  // inside tunnel: skip drawing entirely
-        if(stringed) continue;                    // inside string: draw but skip checks
-        
-        const hit=pointsAtUs(nc);
-        if(hit) return{chains:[segs],hit};
-        if(TERMINATORS.has(nc)) break;
-      }
-      return null;
-    }
-
-    // Draws an array of chains — each as a separate continuous polyline.
-    function drawTrace(chains,dashed,alpha){
-      if(!chains.length)return;
-      ctx.save();
-      ctx.globalAlpha=alpha;
-      ctx.lineWidth=2;
-      ctx.lineCap='round';
-      if(dashed)ctx.setLineDash([4,5]);else ctx.setLineDash([]);
-      for(const segs of chains){
-        if(!segs.length)continue;
-        ctx.beginPath();
-        ctx.moveTo(segs[0].x1,segs[0].y1);
-        segs.forEach(s=>ctx.lineTo(s.x2,s.y2));
-        ctx.stroke();
-      }
-      ctx.restore();
-    }
-
-    const GHOST_COLOR='rgba(255,200,80,1)';
-    const SOLID_COLOR='rgba(100,220,255,1)';
-    const DASH_COLOR ='rgba(255,120,120,1)';
-
-    // ── Outgoing traces ──────────────────────────────────────────
-    ctx.strokeStyle=GHOST_COLOR;
-    if(code===62) {drawTrace(traceRay(hx,hy, 1, 0),false,0.55);}      // >
-    else if(code===60) {drawTrace(traceRay(hx,hy,-1, 0),false,0.55);} // <
-    else if(code===94) {drawTrace(traceRay(hx,hy, 0,-1),false,0.55);} // ^
-    else if(code===118){drawTrace(traceRay(hx,hy, 0, 1),false,0.55);} // v
-    else if(code===124){                                                 // |
-      ctx.strokeStyle=SOLID_COLOR;drawTrace(traceRay(hx,hy, 0,-1),false,0.65);
-      ctx.strokeStyle=DASH_COLOR; drawTrace(traceRay(hx,hy, 0, 1),true, 0.65);
-    }
-    else if(code===95){                                                  // _
-      ctx.strokeStyle=SOLID_COLOR;drawTrace(traceRay(hx,hy,-1, 0),false,0.65);
-      ctx.strokeStyle=DASH_COLOR; drawTrace(traceRay(hx,hy, 1, 0),true, 0.65);
-    }
-    else if(code===119){                                                 // w
-      ctx.strokeStyle=GHOST_COLOR;
-      drawTrace(traceRay(hx,hy, 1, 0),false,0.4);
-      drawTrace(traceRay(hx,hy,-1, 0),false,0.4);
-      drawTrace(traceRay(hx,hy, 0,-1),false,0.4);
-      drawTrace(traceRay(hx,hy, 0, 1),false,0.4);
-    }
-
-    // ── Incoming traces ──────────────────────────────────────────
-    const incomingDirs=[
-      {ddx: 1,ddy: 0},
-      {ddx:-1,ddy: 0},
-      {ddx: 0,ddy: 1},
-      {ddx: 0,ddy:-1},
-    ];
-    for(const{ddx,ddy}of incomingDirs){
-      const result=traceIncoming(ddx,ddy);
-      if(!result)continue;
-      const{chains,hit}=result;
-      if(hit==='cardinal'){
-        ctx.strokeStyle=GHOST_COLOR;
-        drawTrace(chains,true,0.45);
-      }
-      else if(hit==='pipe'){
-        ctx.strokeStyle=(ddy===1)?SOLID_COLOR:DASH_COLOR;
-        drawTrace(chains,true,0.55);
-      }
-      else if(hit==='underscore'){
-        ctx.strokeStyle=(ddx===1)?SOLID_COLOR:DASH_COLOR;
-        drawTrace(chains,true,0.55);
-      }
-    }
+    const H=[_hoverCell.x,_hoverCell.y,_hoverCell.z],A=viewAxes();
+    if(H[A.s]===_anchor()[A.s])drawFlowGhost(space,H);
   }
   drawPointerCrosshair();
 }
@@ -317,12 +315,12 @@ const ctxMenu = document.getElementById('ctxmenu');
 let _ctxCell = null; // {x,y,z} of the cell that was right-clicked
 
 function showCtxMenu(e) {
-  const {cx, cy} = canvasCell(e);
+  const {cx, cy, cz} = canvasCell(e);
   if (cx === null) return;
-  _ctxCell = {x: cx, y: cy, z: vz};
+  _ctxCell = {x: cx, y: cy, z: cz};
   // Capture the cell now: ctxItem's onclick calls hideCtxMenu() (which nulls _ctxCell) before the item's fn runs.
   const cell = _ctxCell;
-  ctxMenu.innerHTML = '<div style="padding:2px 10px;color:var(--text-muted);font-size:0.78em">'+cx+','+cy+','+vz+'</div><hr style="border-color:var(--border);margin:3px 0">';
+  ctxMenu.innerHTML = '<div style="padding:2px 10px;color:var(--text-muted);font-size:0.78em">'+fmtCoord(cx,cy,cz)+'</div><hr style="border-color:var(--border);margin:3px 0">';
   // items  go here
   ctxItem('Add/Edit Note  Ctrl+M', () => openNoteEditor(cell.x, cell.y, cell.z));
   ctxItem('Toggle Breakpoint  Ctrl+B', () => toggleBreakpoint(cell.x, cell.y, cell.z));
@@ -375,31 +373,31 @@ document.addEventListener('keydown', e => {
 /* canvas input */
 let dragAnchor=null;
 canvas.addEventListener('mousedown',e=>{
-  if(e.button!==0)return;const{cx,cy}=canvasCell(e);if(cx==null)return;
-  if(e.ctrlKey||e.metaKey||e.shiftKey){const k=`${cx},${cy},${vz}`;if(selSet.has(k))selSet.delete(k);else selSet.add(k);refresh();}
+  if(e.button!==0)return;const{cx,cy,cz,c,r}=canvasCell(e);if(cx==null)return;
+  if(e.ctrlKey||e.metaKey||e.shiftKey){const k=`${cx},${cy},${cz}`;if(selSet.has(k))selSet.delete(k);else selSet.add(k);refresh();}
   else if(appMode==='edit'){
-    _flushBurst();if(!e.shiftKey)selSet=new Set();cursorX=cx;cursorY=cy;cursorZ=vz;dragAnchor={x:cx,y:cy};canvas.focus();
+    _flushBurst();if(!e.shiftKey)selSet=new Set();cursorX=cx;cursorY=cy;cursorZ=cz;dragAnchor={x:cx,y:cy,z:cz};canvas.focus();
     // Only scroll to follow cursor if click is in the safe interior (not in the edge-pan border)
-    const inBorder=cx<vx+EDGE_PAD||cx>vx+cols-1-EDGE_PAD||cy<vy+EDGE_PAD||cy>vy+rows-1-EDGE_PAD;
+    const inBorder=c<EDGE_PAD||c>cols-1-EDGE_PAD||r<EDGE_PAD||r>rows-1-EDGE_PAD;
     if(!inBorder)followCursor();
     refresh();
   }
 });
 canvas.addEventListener('mousemove',e=>{
-  if(!dragAnchor||!(e.buttons&1))return;const{cx,cy}=canvasCell(e);if(cx==null)return;
-  const x0=Math.min(dragAnchor.x,cx),x1=Math.max(dragAnchor.x,cx);
-  const y0=Math.min(dragAnchor.y,cy),y1=Math.max(dragAnchor.y,cy);
-  // Remove only cells from THIS z-level that were in the previous drag, then re-add current rect
-  for(const k of [...selSet])if(k.endsWith(`,${vz}`))selSet.delete(k);
-  for(let cy2=y0;cy2<=y1;cy2++)for(let cx2=x0;cx2<=x1;cx2++)selSet.add(`${cx2},${cy2},${vz}`);
+  if(!dragAnchor||!(e.buttons&1))return;const{cx,cy,cz}=canvasCell(e);if(cx==null)return;
+  // A rectangle in the view's plane, in the slice the drag started in
+  const a=viewAxes(),A=[dragAnchor.x,dragAnchor.y,dragAnchor.z],B=[cx,cy,cz],sl=A[a.s];
+  const h0=Math.min(A[a.h],B[a.h]),h1=Math.max(A[a.h],B[a.h]),v0=Math.min(A[a.v],B[a.v]),v1=Math.max(A[a.v],B[a.v]);
+  // Remove only cells from THIS slice that were in the previous drag, then re-add current rect
+  for(const k of [...selSet])if(Number(k.split(',')[a.s])===sl)selSet.delete(k);
+  for(let v=v0;v<=v1;v++)for(let h=h0;h<=h1;h++){const p=[0,0,0];p[a.h]=h;p[a.v]=v;p[a.s]=sl;selSet.add(p.join(','));}
   refresh();
 });
 canvas.addEventListener('mouseup',()=>dragAnchor=null);
 // Double-click: centre viewport on that cell
 canvas.addEventListener('dblclick',e=>{
-  const{cx,cy}=canvasCell(e);if(cx==null)return;
-  vx=Math.max(negSpace?-1e9:0,cx-Math.floor(cols/2));
-  vy=Math.max(negSpace?-1e9:0,cy-Math.floor(rows/2));
+  const{cx,cy,cz}=canvasCell(e);if(cx==null)return;
+  centerOn(cx,cy,cz);
   refresh();
 });
 canvas.addEventListener('click',()=>{
@@ -433,11 +431,11 @@ function _resetNoteHover(){clearTimeout(_noteTimer);_noteTimer=null;_hoverKey=nu
 // Recomputes the tooltip for whichever cell is under _mouseClient. Called from mousemove AND from the 2s
 // note timer; the timer is what lets a motionless mouse get the note, since mousemove stops firing.
 function _updateCellTip(){
-  const{cx,cy}=canvasCell({clientX:_mouseClient.x,clientY:_mouseClient.y});
+  const{cx,cy,cz}=canvasCell({clientX:_mouseClient.x,clientY:_mouseClient.y});
   if(cx==null){_tt.style.display='none';_resetNoteHover();return;}
   const S=appMode==='run'&&interp?interp.space:editSpace;
-  const c=S.get(cx,cy,vz);
-  const key=`${cx},${cy},${vz}`;
+  const c=S.get(cx,cy,cz);
+  const key=`${cx},${cy},${cz}`;
   const annot=annotations.get(key);
   // Restart the 2s clock whenever the hovered cell changes or its note has gone away
   if(key!==_hoverKey||!annot){
@@ -452,7 +450,7 @@ function _updateCellTip(){
     _tt.style.whiteSpace='pre-wrap';_tt.style.maxWidth='320px';_tt.style.overflowWrap='anywhere';
   }else if(c!==32&&(c<32||c===127||c>127)){
     const name=c<32?` ${CTRL_NAMES[c]}`:c===127?' DEL':c>127?` (ext)`:'';
-    _tt.textContent=`(${cx},${cy}) #${c}${name}`;
+    _tt.textContent=`(${fmtCoord(cx,cy,cz)}) #${c}${name}`;
     _tt.style.borderLeft='';
     _tt.style.whiteSpace='nowrap';_tt.style.maxWidth='';
   }else{_tt.style.display='none';return;}
@@ -477,13 +475,13 @@ canvas.addEventListener('mousemove',e=>{
     _plY=(e.clientY-r.top)/uiScale;
     _mouseClient={x:e.clientX,y:e.clientY};
   }
-  const{cx,cy}=canvasCell(e);
+  const{cx,cy,cz}=canvasCell(e);
   if(cx==null){_updateCellTip();if(_hoverCell){_hoverCell=null;if(showFlowGhost)drawGrid();}return;}
-  // Update hover cell for flow ghost
+  // Update hover cell for flow ghost (funge coordinates, any view)
   if(showFlowGhost&&appMode==='edit'){
     const prev=_hoverCell;
-    _hoverCell={hx:cx,hy:cy};
-    if(!prev||prev.hx!==cx||prev.hy!==cy)drawGrid();
+    _hoverCell={x:cx,y:cy,z:cz};
+    if(!prev||prev.x!==cx||prev.y!==cy||prev.z!==cz)drawGrid();
   }
   _updateCellTip();
 });
@@ -508,10 +506,10 @@ document.addEventListener('keydown',e=>{
   const x=cursorX,y=cursorY,z=cursorZ;
   switch(e.key){
     case 'Escape':_flushBurst();cursorX=null;break;
-    case 'ArrowRight':cursorX++;break;case 'ArrowLeft':cursorX--;break;
-    case 'ArrowDown':cursorY++;break;case 'ArrowUp':cursorY--;break;
-    case 'PageUp':vz++;cursorZ=vz;break;
-    case 'PageDown':vz=negSpace?vz-1:Math.max(0,vz-1);cursorZ=vz;break;
+    case 'ArrowRight':cursorStep(1,0,0);break;case 'ArrowLeft':cursorStep(-1,0,0);break;
+    case 'ArrowDown':cursorStep(0,1,0);break;case 'ArrowUp':cursorStep(0,-1,0);break;
+    case 'PageUp':stepSlice(1);break;
+    case 'PageDown':stepSlice(-1);break;
     case 'Delete':if(selSet.size){deleteSelection();break;}if(negSpace||(x>=0&&y>=0&&z>=0))undoableSet(x,y,z,32,false);cursorX+=wDir.dx;cursorY+=wDir.dy;cursorZ+=wDir.dz;break;
     case 'Backspace':if(negSpace||(x>=0&&y>=0&&z>=0))undoableSet(x,y,z,32,false);cursorX-=wDir.dx;cursorY-=wDir.dy;cursorZ-=wDir.dz;break;
     default:
@@ -525,13 +523,14 @@ document.addEventListener('keydown',e=>{
             else if(code===39&&!autoDirStringPaused){autoDirSkipNext=true;renderWriteDirs();}
             else if(!autoDirStringPaused){
               if(autoDirSkipNext){autoDirSkipNext=false;renderWriteDirs();}
-              else if(AUTO_DIR_MAP[code]){wDir=WRITE_DIRS.find(d=>d.dx===AUTO_DIR_MAP[code].dx&&d.dy===AUTO_DIR_MAP[code].dy&&d.dz===AUTO_DIR_MAP[code].dz)||wDir;renderWriteDirs();}
+              else if(AUTO_DIR_MAP[code]){wDir=_autoDirVec(AUTO_DIR_MAP[code])||wDir;renderWriteDirs();}
             }
           }
         }
         cursorX+=wDir.dx;cursorY+=wDir.dy;cursorZ+=wDir.dz;
       }
   }
+  clampCursorDims();
   let hw=false;
   if(!negSpace){
     if(cursorX<0){cursorX=0;hw=true;}
@@ -544,13 +543,20 @@ document.addEventListener('keydown',e=>{
 function canvasCell(e){const r=canvas.getBoundingClientRect();
   // Under pointer lock the OS pointer is frozen (clientX/Y never change), so read the virtual cursor instead.
   const locked=document.pointerLockElement===canvas;
-  const mx=(locked?_plX:(e.clientX-r.left)/uiScale)-28,my=(locked?_plY:(e.clientY-r.top)/uiScale)-16;if(mx<0||my<0)return{cx:null,cy:null};return{cx:vx+Math.floor(mx/cellSize),cy:vy+Math.floor(my/cellSize)};}
+  const mx=(locked?_plX:(e.clientX-r.left)/uiScale)-28,my=(locked?_plY:(e.clientY-r.top)/uiScale)-16;
+  const none={cx:null,cy:null,cz:null,c:null,r:null};
+  if(mx<0||my<0)return none;
+  // c,r = screen column/row; cx,cy,cz = the FUNGE cell shown there (everything the editor stores is keyed by funge coords)
+  const c=Math.floor(mx/cellSize),rr=Math.floor(my/cellSize),f=viewCoords(c,rr);
+  if((fungeDims<2&&f.y!==0)||(fungeDims<3&&f.z!==0))return none;   // not a cell of this fungeoid
+  return{cx:f.x,cy:f.y,cz:f.z,c,r:rr};
+}
 function pasteCharAtCursor(code){
   if(appMode!=='edit')return;
   const x=cursorX!==null?cursorX:vx,y=cursorY!==null?cursorY:vy,z=cursorZ!==null?cursorZ:vz;
   if(negSpace||(x>=0&&y>=0&&z>=0))undoableSet(x,y,z,code,false);
   if(cursorX!==null){
-    cursorX+=wDir.dx;cursorY+=wDir.dy;cursorZ+=wDir.dz;
+    cursorX+=wDir.dx;cursorY+=wDir.dy;cursorZ+=wDir.dz;clampCursorDims();
     if(!negSpace){if(cursorX<0)cursorX=0;if(cursorY<0)cursorY=0;if(cursorZ<0)cursorZ=0;}
     followCursor();
   }

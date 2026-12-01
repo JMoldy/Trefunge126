@@ -44,7 +44,7 @@ function autosaveSerialize(){
     theme:currentThemeKey,
     cellSize,uiScale,
     negSpace,fungeDims,
-    showFlowGhost,showHotpath,hotpathIpColor,showPgFlash,
+    showFlowGhost,showHotpath,hotpathIpColor,showPgFlash,hlBranchChars,
     panels:{
       bp:{open:panels.bp.open,width:panels.bp.width},
       ascii:{open:panels.ascii.open,width:panels.ascii.width},
@@ -75,6 +75,7 @@ function autosaveRestore(json){
   if(typeof shared.showHotpath==='boolean'){showHotpath=shared.showHotpath;document.getElementById('chkHotpath').checked=showHotpath;_toggleBtn('btnHotpath',showHotpath);}
   if(typeof shared.hotpathIpColor==='boolean'){hotpathIpColor=shared.hotpathIpColor;document.getElementById(hotpathIpColor?'hpIpColor':'hpMono').checked=true;}
   if(typeof shared.showPgFlash==='boolean'){showPgFlash=shared.showPgFlash;document.getElementById('chkPgFlash').checked=showPgFlash;_toggleBtn('btnPgFlash',showPgFlash);}
+  if(typeof shared.hlBranchChars==='boolean'){hlBranchChars=shared.hlBranchChars;const _h=document.getElementById('chkHlBranch');if(_h)_h.checked=hlBranchChars;}
   if(shared.panels){Object.entries(shared.panels).forEach(([k,v])=>{if(panels[k]){panels[k].open=v.open;panels[k].width=v.width;}});}
   if(shared.blueprints)blueprints=shared.blueprints;
   // Restore tabs
