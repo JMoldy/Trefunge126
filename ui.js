@@ -81,9 +81,16 @@ function renderTopbar(){
   document.getElementById('edittools').style.display=appMode==='edit'?'flex':'none';
 }
 function renderNav(){
-  document.getElementById('vzlabel').textContent=vz;
-  const _sal=document.getElementById('scrollAxisLabel');if(_sal)_sal.textContent=viewMode==='xy'?'Z':viewMode==='xz'?'Y':'X';
-  document.getElementById('xylabel').textContent=`${vx},${vy}`;
+  const _a=viewAxes(),_o=_anchor();
+  document.getElementById('vzlabel').textContent=_o[_a.s];
+  const _sal=document.getElementById('scrollAxisLabel');if(_sal)_sal.textContent=AXIS_NAMES[_a.s];
+  document.getElementById('btnZm').title=`${AXIS_NAMES[_a.s]} slice −1 (PageDown)`;
+  document.getElementById('btnZp').title=`${AXIS_NAMES[_a.s]} slice +1 (PageUp)`;
+  // Unefunge has no vertical axis to scroll
+  ['btnY10m','btnY1m','btnY1p','btnY10p'].forEach(id=>{const el=document.getElementById(id);if(el)el.style.display=fungeDims<2?'none':'';});
+  const _xyl=document.getElementById('xylabel');
+  _xyl.textContent=fungeDims<2?`${_o[_a.h]}`:`${_o[_a.h]},${_o[_a.v]}`;
+  _xyl.title=`Viewport origin (${AXIS_NAMES[_a.h]}${fungeDims<2?'':','+AXIS_NAMES[_a.v]})`;
   const hasSel=selSet.size>0;document.getElementById('sellabel').textContent=hasSel?`${selSet.size} sel`:'';
   document.getElementById('btnCopyBP').disabled=!hasSel;document.getElementById('btnDelSel').disabled=!hasSel||appMode!=='edit';
 }
@@ -135,7 +142,7 @@ function normalizeClip(){
 }
 function renderBPs(){
   if(!panels.bp.open)return;
-  const pLabel=cursorX!==null?`${cursorX},${cursorY},${cursorZ}`:`${vx},${vy},${vz}`;
+  const pLabel=cursorX!==null?fmtCoord(cursorX,cursorY,cursorZ):fmtCoord(vx,vy,vz);
   const cont=document.getElementById('bpcontent');const W=panels.bp.width;
   cont.innerHTML='';
   // ── Clipboard slot ────────────────────────────────────────
@@ -306,7 +313,18 @@ function hideBPPopup(){
 function renderInputPanel(){}
 function renderWriteDirs(){
   const cont=document.getElementById('writedirs');cont.innerHTML='';
-  WRITE_DIRS.forEach(d=>{const b=document.createElement('button');b.className='small';b.textContent=d.label;if(d.dx===wDir.dx&&d.dy===wDir.dy&&d.dz===wDir.dz)b.classList.add('active');b.style.padding='2px 5px';b.style.fontSize='0.85em';b.onclick=()=>{wDir=d;renderWriteDirs();canvas.focus();};cont.appendChild(b);});
+  const _wa=viewAxes();
+  // Only the directions this fungeoid has: 1D → ←, 2D adds ↓↑ and the diagonals, 3D adds ⊕/⊖ (out of / into the screen).
+  const _shown=fungeDims>=3?WRITE_DIRS:fungeDims>=2?WRITE_DIRS.filter(d=>!d.ds):WRITE_DIRS.filter(d=>!d.ds&&!d.dv);
+  _shown.forEach(d=>{
+    const v=viewVec(d.dh,d.dv,d.ds);
+    const b=document.createElement('button');b.className='small';
+    b.textContent=d.ds?(d.ds>0?'⊕':'⊖')+AXIS_NAMES[_wa.s].toLowerCase():d.label;
+    if(v.dx===wDir.dx&&v.dy===wDir.dy&&v.dz===wDir.dz)b.classList.add('active');
+    b.style.padding='2px 5px';b.style.fontSize='0.85em';
+    b.onclick=()=>{wDir=v;renderWriteDirs();canvas.focus();};
+    cont.appendChild(b);
+  });
   const ab=document.getElementById('btnAuto');
   if(!autoDir){ab.className='small';ab.style.cssText='';ab.title='Auto write direction: off';}
   else if(autoDirStringPaused){ab.className='small';ab.style.cssText='background:color-mix(in srgb,var(--ref-char) 15%,var(--btn-bg));color:color-mix(in srgb,var(--ref-char) 60%,transparent);border:1px dashed color-mix(in srgb,var(--ref-char) 50%,transparent);';ab.title='AUTO paused — inside " string. Type " to resume.';}
@@ -456,8 +474,13 @@ function setDims(d){
   fungeDims=d;
   [1,2,3].forEach(n=>{document.getElementById('btnDims'+n).className='small'+(n===d?' active':'');});
   document.getElementById('dimsNote').innerHTML=DIMS_NOTES[d];
-  // If currently in edit mode, reload the edit space with new dims setting
   // (doesn't change data, only affects future loads and execution)
+  // Fewer than 3 dimensions: no XZ/YZ views, no slice axis, no Z (or Y) jump field.
+  enforceDims();
+  const g3=document.getElementById('grp3d');if(g3)g3.style.display=d>=3?'flex':'none';
+  const jz=document.getElementById('jumpZ');if(jz)jz.style.display=d>=3?'':'none';
+  const jy=document.getElementById('jumpY');if(jy)jy.style.display=d>=2?'':'none';
+  setViewMode(viewMode);
 }
 document.getElementById('btnDims1').onclick=()=>setDims(1);
 document.getElementById('btnDims2').onclick=()=>setDims(2);
@@ -488,16 +511,16 @@ document.getElementById('btnClearYes').onclick=()=>{undoableClear();cursorX=null
 document.getElementById('btnClearNo').onclick=()=>{document.getElementById('btnClear').style.display='';document.getElementById('clearconfirm').style.display='none';};
 document.getElementById('btnExportB98').onclick=()=>{const base=tabs[activeTabIdx].name.replace(/\.b98$/i,'').replace(/[\\/:*?"<>|]/g,'_');const fn=prompt('Save as:',base+'.b98');if(fn){downloadText(editSpace.exportB98(),fn);_markExported();}};
 document.getElementById('btnExportJSON').onclick=()=>{const base=tabs[activeTabIdx].name.replace(/\.json$/i,'').replace(/[\\/:*?"<>|]/g,'_');const fn=prompt('Save as:',base+'.json');if(fn){const obj=JSON.parse(editSpace.exportJSON());obj.annotations=[...annotations.entries()].map(([k,v])=>{const[x,y,z]=k.split(',').map(Number);return{x,y,z,...v};});downloadText(JSON.stringify(obj,null,2),fn);_markExported();}};
-document.getElementById('btnZm').onclick=()=>{vz=negSpace?vz-1:Math.max(0,vz-1);if(cursorX!==null)cursorZ=vz;refresh();};
-document.getElementById('btnZp').onclick=()=>{vz++;if(cursorX!==null)cursorZ=vz;refresh();};
-document.getElementById('btnX10m').onclick=()=>{vx=negSpace?vx-10:Math.max(0,vx-10);refresh();};
-document.getElementById('btnX1m').onclick=()=>{vx=negSpace?vx-1:Math.max(0,vx-1);refresh();};
-document.getElementById('btnX1p').onclick=()=>{vx++;refresh();};
-document.getElementById('btnX10p').onclick=()=>{vx+=10;refresh();};
-document.getElementById('btnY10m').onclick=()=>{vy=negSpace?vy-10:Math.max(0,vy-10);refresh();};
-document.getElementById('btnY1m').onclick=()=>{vy=negSpace?vy-1:Math.max(0,vy-1);refresh();};
-document.getElementById('btnY1p').onclick=()=>{vy++;refresh();};
-document.getElementById('btnY10p').onclick=()=>{vy+=10;refresh();};
+document.getElementById('btnZm').onclick=()=>{stepSlice(-1);refresh();};
+document.getElementById('btnZp').onclick=()=>{stepSlice(1);refresh();};
+document.getElementById('btnX10m').onclick=()=>{scrollView(-10,0);refresh();};
+document.getElementById('btnX1m').onclick=()=>{scrollView(-1,0);refresh();};
+document.getElementById('btnX1p').onclick=()=>{scrollView(1,0);refresh();};
+document.getElementById('btnX10p').onclick=()=>{scrollView(10,0);refresh();};
+document.getElementById('btnY10m').onclick=()=>{scrollView(0,-10);refresh();};
+document.getElementById('btnY1m').onclick=()=>{scrollView(0,-1);refresh();};
+document.getElementById('btnY1p').onclick=()=>{scrollView(0,1);refresh();};
+document.getElementById('btnY10p').onclick=()=>{scrollView(0,10);refresh();};
 document.getElementById('btnHome').onclick=()=>{vx=0;vy=0;vz=0;refresh();};
 function _toggleBtn(id,state){document.getElementById(id).style.background=state?'color-mix(in srgb,var(--active-bg) 80%,transparent)':'';}
 document.getElementById('btnFlowGhost').onclick=()=>{showFlowGhost=!showFlowGhost;_toggleBtn('btnFlowGhost',showFlowGhost);document.getElementById('chkFlowGhost').checked=showFlowGhost;if(!showFlowGhost){_hoverCell=null;}drawGrid();};
@@ -543,6 +566,8 @@ function runFind(){
       }
     }
   }
+  // Cells outside this fungeoid (z≠0 in 2D, y or z≠0 in 1D) can't be shown, so don't offer them
+  if(fungeDims<3)findMatches=findMatches.filter(k=>{const p=k.split(',').map(Number);return p[2]===0&&(fungeDims>1||p[1]===0);});
   // Sort by z,y,x
   findMatches.sort((a,b)=>{const[ax,ay,az]=a.split(',').map(Number);const[bx,by,bz]=b.split(',').map(Number);return az!==bz?az-bz:ay!==by?ay-by:ax-bx;});
   document.getElementById('findMatchCount').textContent=findMatches.length?`${findIdx+1}/${findMatches.length}`:'no matches';
@@ -552,9 +577,7 @@ function runFind(){
 function gotoFindMatch(){
   if(!findMatches.length)return;
   const[x,y,z]=findMatches[findIdx].split(',').map(Number);
-  vx=Math.max(negSpace?-1e9:0,x-Math.floor(cols/2));
-  vy=Math.max(negSpace?-1e9:0,y-Math.floor(rows/2));
-  vz=z;
+  centerOn(x,y,z);
   document.getElementById('findMatchCount').textContent=`${findIdx+1}/${findMatches.length}`;
   drawGrid();
 }
@@ -567,8 +590,8 @@ document.getElementById('fmJump').onchange=()=>{document.getElementById('findCha
 document.getElementById('btnJumpGo').onclick=()=>{
   const x=parseInt(document.getElementById('jumpX').value)||0;
   const y=parseInt(document.getElementById('jumpY').value)||0;
-  const z=parseInt(document.getElementById('jumpZ').value)||vz;
-  cursorX=x;cursorY=y;cursorZ=z;vz=z;followCursor();canvas.focus();refresh();
+  const z=parseInt(document.getElementById('jumpZ').value)||(cursorZ!==null?cursorZ:vz);
+  cursorX=_clampV(x);cursorY=_clampV(y);cursorZ=_clampV(z);clampCursorDims();followCursor();canvas.focus();refresh();
 };
 // Close findbar on Escape
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&document.getElementById('findbar').classList.contains('open')){closeFindBar();}});
@@ -717,8 +740,12 @@ document.getElementById('chkTrace').onchange=e=>{
 
 // ── View mode buttons ──────────────────────────────────────
 function setViewMode(m){
-  viewMode=m;
+  if(fungeDims<3)m='xy';
+  viewMode=m;_hoverCell=null;
   ['XY','XZ','YZ'].forEach(v=>{const el=document.getElementById('btnView'+v);if(el)el.classList.toggle('active',v.toLowerCase()===m);});
+  // Keep the cursor in view: its coordinate on the new slice axis becomes the slice, and the plane axes scroll to it.
+  if(cursorX!==null)followCursor();
+  renderWriteDirs();
   refresh();
 }
 ['XY','XZ','YZ'].forEach(v=>{const el=document.getElementById('btnView'+v);if(el)el.onclick=()=>setViewMode(v.toLowerCase());});
@@ -726,3 +753,5 @@ function setViewMode(m){
 // ── Auto-switch direction chars ───────────────────────────────
 const _chkAsc=document.getElementById('chkAutoSwitchChars');
 if(_chkAsc)_chkAsc.onchange=e=>{autoSwitchChars=e.target.checked;refresh();};
+const _chkHlb=document.getElementById('chkHlBranch');
+if(_chkHlb)_chkHlb.onchange=e=>{hlBranchChars=e.target.checked;refresh();};

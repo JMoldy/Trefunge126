@@ -8,6 +8,7 @@
 let editSpace=new FungeSpace();
 let viewMode='xy'; // 'xy','xz','yz'
 let autoSwitchChars=true;
+let hlBranchChars=true;   // XZ/YZ: highlight | _ m tiles whose axis isn't the one the glyph suggests
 
 // ── View character remap ──────────────────────────────────────
 // Display-only: maps direction chars to their visual equivalent in current view
@@ -18,36 +19,79 @@ function viewRemapChar(code){
   const map=viewMode==='xz'?_REMAP_XZ:_REMAP_YZ;
   return map[code]??code;
 }
+// | _ m branch along y, x and z. The remap above can't redraw them: a glyph can't say which way the non-zero branch goes
+// (m sends non-zero down in XZ, | sends it up). So in XZ/YZ the tiles whose axis is NOT the one their glyph suggests in XY
+// (_ across, | down, m into the screen) are highlighted instead: XZ → | m, YZ → | _ m. _ in XZ still runs across the screen.
+const _BRANCH_AXIS={95:0,124:1,109:2};   // _ → x, | → y, m → z
+function branchDiffers(code){
+  if(!hlBranchChars||viewMode==='xy')return false;
+  const ax=_BRANCH_AXIS[code];if(ax===undefined)return false;
+  const a=viewAxes();
+  return ax===0?a.h!==0:ax===1?a.v!==1:a.s!==2;
+}
 
-// ── View coordinate transform ─────────────────────────────────
-// Grid always renders as if XY; these wrappers remap to actual funge-space
-function _viewCoords(x,y,z){
-  switch(viewMode){
-    case 'xz': return {x,y:z,z:y};   // screen-y=fungeZ, scroll=fungeY
-    case 'yz': return {x:z,y:x,z:y}; // screen-x=fungeY, scroll=fungeX
-    default:   return {x,y,z};
-  }
-}
-function viewGet(x,y,z){const c=_viewCoords(x,y,z);return(appMode==='run'&&interp?interp.space:editSpace).get(c.x,c.y,c.z);}
-function viewUndoableSet(x,y,z,code,grouping){const c=_viewCoords(x,y,z);undoableSet(c.x,c.y,c.z,code,grouping);}
-// Maps screen (col, row) → funge-space {x,y,z} — used by grid.js
-function viewCoords(c,r){
-  switch(viewMode){
-    case 'xz': return {x:vx+c, y:vz,   z:vy+r};
-    case 'yz': return {x:vz,   y:vx+c, z:vy+r};
-    default:   return {x:vx+c, y:vy+r, z:vz};
-  }
-}
-// Maps funge-space → screen {c,r}, or null if off-screen/wrong plane
+// ── View model ────────────────────────────────────────────────
+// vx,vy,vz are always FUNGE coordinates of the viewport anchor, in every view. A view only decides which funge
+// axis runs along the screen's horizontal (h), vertical (v) and into-the-screen (s, the "slice") direction:
+//   XY: h=x v=y s=z      XZ: h=x v=z s=y      YZ: h=y v=z s=x
+// The cursor, selection, breakpoints, notes, IPs, find matches and undo deltas are funge coordinates as well, so
+// nothing needs remapping except at the two edges: drawing (viewCoords) and input (canvasCell, arrow keys,
+// PageUp/PageDown, the write direction).
+const VIEW_AXES={xy:{h:0,v:1,s:2},xz:{h:0,v:2,s:1},yz:{h:1,v:2,s:0}};
+const AXIS_NAMES=['X','Y','Z'];
+function viewAxes(){return VIEW_AXES[viewMode]||VIEW_AXES.xy;}
+function _anchor(){return[vx,vy,vz];}
+function _setAnchor(o){vx=o[0];vy=o[1];vz=o[2];}
+function _cursorArr(){return[cursorX,cursorY,cursorZ];}
+function _setCursor(c){cursorX=c[0];cursorY=c[1];cursorZ=c[2];}
+const _clampV=v=>negSpace?v:Math.max(0,v);
+// Funge cell shown at screen (col,row)
+function viewCoords(c,r){const a=viewAxes(),p=_anchor();p[a.h]+=c;p[a.v]+=r;return{x:p[0],y:p[1],z:p[2]};}
+// Screen {c,r} of a funge cell, or null if it is off-screen or not in the current slice
 function screenFromFunge(fx,fy,fz){
-  let c,r;
-  switch(viewMode){
-    case 'xz': if(fy!==vz)return null; c=fx-vx; r=fz-vy; break;
-    case 'yz': if(fx!==vz)return null; c=fy-vx; r=fz-vy; break;
-    default:   if(fz!==vz)return null; c=fx-vx; r=fy-vy;
-  }
+  const a=viewAxes(),f=[fx,fy,fz],o=_anchor();
+  if(f[a.s]!==o[a.s])return null;
+  const c=f[a.h]-o[a.h],r=f[a.v]-o[a.v];
   if(c<0||r<0||c>=cols||r>=rows)return null;
-  return {c,r};
+  return{c,r};
+}
+// Screen-relative step (dh right, dv down, ds out of the screen) → funge vector
+function viewVec(dh,dv,ds){const a=viewAxes(),d=[0,0,0];d[a.h]=dh;d[a.v]=dv;d[a.s]=ds;return{dx:d[0],dy:d[1],dz:d[2]};}
+// Coordinates as shown to the user: only the axes this fungeoid has ("x", "x,y" or "x,y,z")
+function fmtCoord(x,y,z){return fungeDims<2?`${x}`:fungeDims<3?`${x},${y}`:`${x},${y},${z}`;}
+// Pins the cursor to the axes this fungeoid actually has (Unefunge: y=z=0; Befunge: z=0).
+function clampCursorDims(){
+  if(cursorX===null)return;
+  if(fungeDims<2)cursorY=0;
+  if(fungeDims<3)cursorZ=0;
+}
+// Moves the cursor one step along the view's screen axes (dh right, dv down, ds along the slice axis).
+function cursorStep(dh,dv,ds){
+  if(cursorX===null)return;
+  const a=viewAxes(),c=_cursorArr();
+  c[a.h]+=dh;c[a.v]+=dv;c[a.s]+=ds;   // h, v and s are three distinct axes, so these never collide
+  _setCursor(c);clampCursorDims();
+}
+// Steps the slice (Z buttons, PageUp/PageDown). The cursor, if there is one, goes with it. Needs a 3rd dimension.
+function stepSlice(d){
+  if(fungeDims<3)return;
+  const a=viewAxes(),o=_anchor();o[a.s]=_clampV(o[a.s]+d);_setAnchor(o);
+  if(cursorX!==null){const c=_cursorArr();c[a.s]=o[a.s];_setCursor(c);}
+}
+// Scrolls the viewport along the view's horizontal / vertical axes (Unefunge has no vertical axis).
+function scrollView(dh,dv){
+  const a=viewAxes(),o=_anchor();
+  if(dh)o[a.h]=_clampV(o[a.h]+dh);
+  if(dv&&!(fungeDims<2&&a.v===1))o[a.v]=_clampV(o[a.v]+dv);
+  _setAnchor(o);
+}
+// Run whenever the fungeoid (1D/2D/3D) changes or a tab is loaded: fewer than 3 dimensions means no XZ/YZ views,
+// no slice axis, no cursor off the plane, and a write direction that only uses axes that exist.
+function enforceDims(){
+  if(fungeDims<3){viewMode='xy';vz=0;}
+  if(fungeDims<2)vy=0;
+  clampCursorDims();
+  if((fungeDims<3&&wDir.dz)||(fungeDims<2&&wDir.dy))wDir={dx:1,dy:0,dz:0};
 }
 
 /* ═══════════════════════════════════════════════════════════
@@ -205,6 +249,7 @@ function _loadTab(i){
   editSpace=t.editSpace;interp=t.interp;execMode=t.execMode;appMode=t.appMode;
   cursorX=t.cursorX;cursorY=t.cursorY;cursorZ=t.cursorZ;
   vx=t.vx;vy=t.vy;vz=t.vz;
+  enforceDims();
   selSet=t.selSet;
   annotations=t.annotations;
   undoStack=t.undoStack;undoPtr=t.undoPtr;_pendingDeltas=t._pendingDeltas;_burstTimer=null;
@@ -282,7 +327,7 @@ let showFlowGhost=false;
 let showHotpath=false;
 let hotpathIpColor=false;
 let showPgFlash=true;
-let _hoverCell=null;          // {hx, hy} of the cell currently under the mouse, or null
+let _hoverCell=null;          // {x, y, z} funge cell currently under the mouse, or null
 // Note-tooltip hover delay (annotated cells show their note only after 2 seconds of hover):
 let _hoverKey=null;           // "x,y,z" of the annotated cell whose 2s delay is running, or null
 let _noteReady=false;         // true once the 2s delay for _hoverKey has elapsed
@@ -304,32 +349,40 @@ function shakeStep(){if(shakeFrames<=0){shakeOffset={x:0,y:0};drawGrid();return;
 
 const EDGE_PAD=5;
 // Teleport viewport to centre on an IP (called from stack panel click)
-function gotoIP(x,y,z){
-  const minV=negSpace?-1e9:0;
-  vx=Math.max(minV,x-Math.floor(cols/2));
-  vy=Math.max(minV,y-Math.floor(rows/2));
-  vz=negSpace?z:Math.max(0,z);
-  canvas.focus();refresh();
+// Centres the viewport on a funge cell: the slice axis snaps to it, the two plane axes are centred on it.
+function centerOn(x,y,z){
+  const a=viewAxes(),minV=negSpace?-1e9:0,f=[x,y,z],o=_anchor();
+  o[a.h]=Math.max(minV,f[a.h]-Math.floor(cols/2));
+  o[a.v]=Math.max(minV,f[a.v]-Math.floor(rows/2));
+  o[a.s]=negSpace?f[a.s]:Math.max(0,f[a.s]);
+  _setAnchor(o);
+  if(fungeDims<2)vy=0;
+  if(fungeDims<3)vz=0;
 }
+function gotoIP(x,y,z){centerOn(x,y,z);canvas.focus();refresh();}
+// Keeps the cursor on screen: the two plane axes scroll with the usual edge padding, the slice axis snaps to it.
 function followCursor(){
   if(cursorX===null)return;
-  const minV=negSpace?-1e9:0;
-  if(cursorX<vx+EDGE_PAD)        vx=Math.max(minV,cursorX-EDGE_PAD);
-  if(cursorX>vx+cols-1-EDGE_PAD) vx=cursorX-(cols-1-EDGE_PAD);
-  if(cursorY<vy+EDGE_PAD)        vy=Math.max(minV,cursorY-EDGE_PAD);
-  if(cursorY>vy+rows-1-EDGE_PAD) vy=cursorY-(rows-1-EDGE_PAD);
-  if(cursorZ!==vz)               vz=negSpace?cursorZ:Math.max(0,cursorZ);
+  const a=viewAxes(),minV=negSpace?-1e9:0,cur=_cursorArr(),o=_anchor();
+  const fit=(i,n)=>{const c=cur[i];if(c<o[i]+EDGE_PAD)o[i]=Math.max(minV,c-EDGE_PAD);if(c>o[i]+n-1-EDGE_PAD)o[i]=c-(n-1-EDGE_PAD);};
+  fit(a.h,cols);fit(a.v,rows);
+  o[a.s]=negSpace?cur[a.s]:Math.max(0,cur[a.s]);
+  _setAnchor(o);
 }
 
+// Write-direction buttons are screen-relative (dh right, dv down, ds out of the screen); viewVec() turns one into the
+// funge vector wDir actually holds. ⊕/⊖ are the slice axis: z in XY, y in XZ, x in YZ.
 const WRITE_DIRS=[
-  {label:'→',dx:1,dy:0,dz:0},{label:'←',dx:-1,dy:0,dz:0},
-  {label:'↓',dx:0,dy:1,dz:0},{label:'↑',dx:0,dy:-1,dz:0},
-  {label:'↘',dx:1,dy:1,dz:0},{label:'↗',dx:1,dy:-1,dz:0},
-  {label:'↙',dx:-1,dy:1,dz:0},{label:'↖',dx:-1,dy:-1,dz:0},
-  {label:'⊕z',dx:0,dy:0,dz:1},{label:'⊖z',dx:0,dy:0,dz:-1},
+  {label:'→',dh:1,dv:0,ds:0},{label:'←',dh:-1,dv:0,ds:0},
+  {label:'↓',dh:0,dv:1,ds:0},{label:'↑',dh:0,dv:-1,ds:0},
+  {label:'↘',dh:1,dv:1,ds:0},{label:'↗',dh:1,dv:-1,ds:0},
+  {label:'↙',dh:-1,dv:1,ds:0},{label:'↖',dh:-1,dv:-1,ds:0},
+  {label:'⊕',dh:0,dv:0,ds:1},{label:'⊖',dh:0,dv:0,ds:-1},
 ];
 const AUTO_DIR_MAP={62:{dx:1,dy:0,dz:0},60:{dx:-1,dy:0,dz:0},118:{dx:0,dy:1,dz:0},94:{dx:0,dy:-1,dz:0},104:{dx:0,dy:0,dz:1},108:{dx:0,dy:0,dz:-1}};
-let wDir=WRITE_DIRS[0],autoDir=false,autoDirStringPaused=false,autoDirSkipNext=false;
+let wDir={dx:1,dy:0,dz:0},autoDir=false,autoDirStringPaused=false,autoDirSkipNext=false;
+// A typed direction char sets the write direction, unless it points along an axis this fungeoid doesn't have.
+function _autoDirVec(m){if(!m)return null;if(m.dz&&fungeDims<3)return null;if(m.dy&&fungeDims<2)return null;return{dx:m.dx,dy:m.dy,dz:m.dz};}
 
 editSpace.load('"Hello, World!">:#,_@', fungeDims);
 
@@ -425,6 +478,7 @@ const STATE = {
   get negSpace(){ return negSpace; }, set negSpace(v){ negSpace=v; },
   get viewMode(){ return viewMode; }, set viewMode(v){ viewMode=v; },
   get autoSwitchChars(){ return autoSwitchChars; }, set autoSwitchChars(v){ autoSwitchChars=v; },
+  get hlBranchChars(){ return hlBranchChars; }, set hlBranchChars(v){ hlBranchChars=v; },
   get showFlowGhost(){ return showFlowGhost; }, set showFlowGhost(v){ showFlowGhost=v; },
   get showHotpath(){ return showHotpath; }, set showHotpath(v){ showHotpath=v; },
   get hotpathIpColor(){ return hotpathIpColor; }, set hotpathIpColor(v){ hotpathIpColor=v; },

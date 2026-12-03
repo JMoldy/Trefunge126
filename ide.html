@@ -303,15 +303,17 @@ canvas.bpcanvas{display:block;margin:3px 0;border:1px solid var(--border);max-he
     <div id="gridcol">
       <div id="programtabbar"></div>
       <div id="gridnav">
-        <button id="btnViewXY" class="small active" title="View XY plane (scroll Z)">XY</button>
-        <button id="btnViewXZ" class="small" title="View XZ plane (scroll Y)">XZ</button>
-        <button id="btnViewYZ" class="small" title="View YZ plane (scroll X)">YZ</button>
-        <div class="sep" style="height:14px"></div>
-        <span class="label" id="scrollAxisLabel">Z</span>
-        <button id="btnZm" class="small">◀</button>
-        <span id="vzlabel" style="width:22px;text-align:center;color:var(--text-dim)">0</span>
-        <button id="btnZp" class="small">▶</button>
-        <div class="sep" style="height:14px"></div>
+        <span id="grp3d" style="display:flex;align-items:center;gap:4px">
+          <button id="btnViewXY" class="small active" title="View the XY plane (slice axis: Z)">XY</button>
+          <button id="btnViewXZ" class="small" title="View the XZ plane (slice axis: Y)">XZ</button>
+          <button id="btnViewYZ" class="small" title="View the YZ plane (slice axis: X)">YZ</button>
+          <div class="sep" style="height:14px"></div>
+          <span class="label" id="scrollAxisLabel" title="Slice axis">Z</span>
+          <button id="btnZm" class="small">◀</button>
+          <span id="vzlabel" style="width:22px;text-align:center;color:var(--text-dim)">0</span>
+          <button id="btnZp" class="small">▶</button>
+          <div class="sep" style="height:14px"></div>
+        </span>
         <button id="btnX10m" class="small">⇤</button>
         <button id="btnX1m"  class="small">←</button>
         <button id="btnY10m" class="small">⇡</button>
@@ -427,7 +429,7 @@ canvas.bpcanvas{display:block;margin:3px 0;border:1px solid var(--border);max-he
                 <input type="checkbox" id="chkFlowGhost" style="cursor:pointer;accent-color:var(--accent)"/>
                 <span class="opt-label" style="min-width:unset">↝ Flow ghost lines</span>
               </label>
-              <div class="opt-note">Hover over <b>&gt;&lt;^v</b> to see ghost trace lines. Branches (<b>|_</b>) show solid (non-zero) and dashed (zero) paths. Also toggleable via ↝ in the nav bar.</div>
+              <div class="opt-note">Hover over <b>&gt;&lt;^vhl</b> to see ghost trace lines. Branches (<b>|_m</b>) show solid (non-zero) and dashed (zero) paths. Works in XY, XZ and YZ; a path that leaves the slice you are viewing ends in a ring labelled with the axis it leaves along. Also toggleable via ↝ in the nav bar.</div>
               <label class="opt-row" style="cursor:pointer;gap:8px;margin-top:6px">
                 <input type="checkbox" id="chkHotpath" style="cursor:pointer;accent-color:var(--accent)"/>
                 <span class="opt-label" style="min-width:unset">🔥 Hotpath heatmap</span>
@@ -447,6 +449,11 @@ canvas.bpcanvas{display:block;margin:3px 0;border:1px solid var(--border);max-he
                 <span class="opt-label" style="min-width:unset">Auto-switch direction chars</span>
               </label>
             <div class="opt-note">In XZ or YZ view, remaps direction characters (<b>&gt; &lt; v ^ h l</b>) to show where they visually point on the current plane. Display only — underlying data is unchanged.</div>
+              <label class="opt-row" style="cursor:pointer;gap:8px;margin-top:6px">
+                <input type="checkbox" id="chkHlBranch" style="cursor:pointer;accent-color:var(--accent)" checked/>
+                <span class="opt-label" style="min-width:unset">Highlight <b>| _ m</b> in XZ/YZ</span>
+              </label>
+            <div class="opt-note">A branch glyph can't be remapped to show its real direction, so in XZ/YZ the <b>| _ m</b> tiles that act along a different axis than the glyph suggests are drawn inverted. XZ: <b>| m</b> (| runs into the screen, m runs up/down). YZ: <b>| _ m</b> (| runs across, _ runs into the screen, m runs up/down). <b>_</b> in XZ still runs across, so it is left alone. Display only.</div>
             </div>
             <div class="ref-section">
              <div class="ref-title">Input</div>
