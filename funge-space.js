@@ -48,7 +48,12 @@ class FungeSpace{
   constructor(){
     this.data=new Map(); // non-space cells: "x|y[|z]" → integer
     this._b=null;        // cached bounding box, or null if stale
+    this._cx=null;this._cy=null;this._cz=null; // coord -> number of cells with that coord; valid exactly while _b is non-null
   }
+  _cinc(m,v){m.set(v,(m.get(v)||0)+1)}
+  _cdec(m,v){const n=m.get(v);if(n>1)m.set(v,n-1);else m.delete(v)}
+  _cmin(m){let r=2e9;for(const v of m.keys())if(v<r)r=v;return r}
+  _cmax(m){let r=-2e9;for(const v of m.keys())if(v>r)r=v;return r}
 
   // Map key. Omits z component when z=0 to keep 2D programs compact.
   _k(x,y,z){return z===0?`${x|0}|${y|0}`:`${x|0}|${y|0}|${z|0}`}
@@ -61,18 +66,29 @@ class FungeSpace{
   set(x,y,z,v){
     v=v|0;const k=this._k(x,y,z);
     if(v===32){
-      if(!this.data.has(k))return;
-      this.data.delete(k);
-      // Invalidate bounds cache only if the erased cell was on a boundary.
-      // Interior erases cannot shrink the bounding box.
-      if(this._b){const b=this._b;if(x===b.x0||x===b.x1||y===b.y0||y===b.y1||z===b.z0||z===b.z1)this._b=null;}
+      if(!this.data.delete(k))return;
+      // Keep the per-axis counts; a boundary erase re-derives that axis from the
+      // (few) distinct coordinates left, not from every cell.
+      const b=this._b;
+      if(b){
+        const xi=x|0,yi=y|0,zi=z|0;
+        this._cdec(this._cx,xi);this._cdec(this._cy,yi);this._cdec(this._cz,zi);
+        if(this.data.size===0)this._b=null;
+        else{
+          if(xi===b.x0||xi===b.x1){if(!this._cx.has(xi)){b.x0=this._cmin(this._cx);b.x1=this._cmax(this._cx)}}
+          if(yi===b.y0||yi===b.y1){if(!this._cy.has(yi)){b.y0=this._cmin(this._cy);b.y1=this._cmax(this._cy)}}
+          if(zi===b.z0||zi===b.z1){if(!this._cz.has(zi)){b.z0=this._cmin(this._cz);b.z1=this._cmax(this._cz)}}
+        }
+      }
     }else{
+      const n0=this.data.size;
       this.data.set(k,v);
-      // Expand cached bounds if needed — never needs a full rescan.
-      // If _b is null (stale after a boundary erase) leave it null;
-      // getBounds() will rebuild on next call.
-      if(!this._b){/* stale — will rebuild on next getBounds() */}
-      else{const b=this._b;if(x<b.x0)b.x0=x;if(x>b.x1)b.x1=x;if(y<b.y0)b.y0=y;if(y>b.y1)b.y1=y;if(z<b.z0)b.z0=z;if(z>b.z1)b.z1=z;}
+      // A new cell expands the cached bounds and bumps the axis counts; an overwrite changes neither.
+      if(this._b&&this.data.size!==n0){
+        const b=this._b,xi=x|0,yi=y|0,zi=z|0;
+        this._cinc(this._cx,xi);this._cinc(this._cy,yi);this._cinc(this._cz,zi);
+        if(xi<b.x0)b.x0=xi;if(xi>b.x1)b.x1=xi;if(yi<b.y0)b.y0=yi;if(yi>b.y1)b.y1=yi;if(zi<b.z0)b.z0=zi;if(zi>b.z1)b.z1=zi;
+      }
     }
   }
 
@@ -83,7 +99,12 @@ class FungeSpace{
     if(this._b)return this._b;
     if(!this.data.size)return{x0:0,x1:0,y0:0,y1:0,z0:0,z1:0};
     let x0=2e9,x1=-2e9,y0=2e9,y1=-2e9,z0=2e9,z1=-2e9;
-    for(const k of this.data.keys()){const p=k.split('|').map(Number);const x=p[0],y=p[1],z=p[2]??0;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;if(z<z0)z0=z;if(z>z1)z1=z;}
+    const cx=new Map(),cy=new Map(),cz=new Map();
+    for(const k of this.data.keys()){const p=k.split('|');const x=+p[0],y=+p[1],z=p.length>2?+p[2]:0;this._cinc(cx,x);this._cinc(cy,y);this._cinc(cz,z);}
+    for(const v of cx.keys()){if(v<x0)x0=v;if(v>x1)x1=v}
+    for(const v of cy.keys()){if(v<y0)y0=v;if(v>y1)y1=v}
+    for(const v of cz.keys()){if(v<z0)z0=v;if(v>z1)z1=v}
+    this._cx=cx;this._cy=cy;this._cz=cz;
     return this._b={x0,x1,y0,y1,z0,z1};
   }
 
@@ -92,14 +113,14 @@ class FungeSpace{
   // form-feeds are stripped. Trailing \r is stripped (Windows endings).
   // Spaces and tabs are not stored — they are the ground state.
   load(src,dims=3){
-    this.data.clear();this._b=null;
+    this.data.clear();this._b=null;this._cx=this._cy=this._cz=null;
     const levels=dims>=3?src.split('\f'):[src.replace(/\f/g,'')];
     levels.forEach((lvl,z)=>{lvl.split('\n').map(l=>l.endsWith('\r')?l.slice(0,-1):l).forEach((line,y)=>{for(let x=0;x<line.length;x++){const c=line.charCodeAt(x);if(c!==32&&c!==9)this.data.set(this._k(x,y,z),c);}});});
     this.getBounds(); // pre-build bounds cache after load
   }
 
   // Deep copy — bounds cache is copied too so the clone doesn't rescan.
-  clone(){const f=new FungeSpace();f.data=new Map(this.data);f._b=this._b?{...this._b}:null;return f}
+  clone(){const f=new FungeSpace();f.data=new Map(this.data);if(this._b){f._b={...this._b};f._cx=new Map(this._cx);f._cy=new Map(this._cy);f._cz=new Map(this._cz)}return f}
 
   // Export as .b98 text. Non-printable cells become spaces (can't be
   // represented in plain text). Z-planes separated by form-feed.

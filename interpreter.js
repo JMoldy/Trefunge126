@@ -511,6 +511,12 @@ class Interpreter{
     // In string mode stop here — the next char is always the next instruction
     if(ip.stringMode)return;
 
+    // Zero delta: every further step below adds 0 and w() is the identity once
+    // the first w() above has pulled the IP inside the bounds, so the skip loop
+    // can only re-read the same cell up to 1e5 times (and on a ';' up to 1e10).
+    // Nothing it does can change ip.x/y/z, so stop here.
+    if(ip.dx===0&&ip.dy===0&&ip.dz===0)return;
+
     // Skip spaces and ; blocks
     const S=this.space;let g=0;
     while(g++<1e5){
@@ -542,6 +548,79 @@ class Interpreter{
   static _shouldTrace(c){
     // Skip spaces and ;
     return c!==32&&c!==59;
+  }
+  // ── _standby(ip) — parked-IP fast path ───────────────────────────
+  //
+  // An IP with delta (0,0,0) never leaves its cell. If the instruction under
+  // it is one of those below AND the TOSS is already in that instruction's
+  // fixed point, then executing it changes nothing at all: not the stack, not
+  // the delta, not the position. step() can then skip the IP for this tick
+  // without any visible difference. The test runs fresh every tick (nothing is
+  // cached), so a p overwriting the cell, an IIPC P/G pushing onto the stack,
+  // or PAWS restoring the delta all take effect on the very next tick.
+  //
+  //   Fixed point of the instruction (stack d, n = d.length), delta = 0:
+  //     space z              any stack      (no effect)
+  //     r [ ]                any stack      (rotate/negate 0: same 0, but see below)
+  //     $ n x w k            n === 0        (they pop; underflow pops are not
+  //                                          stored, so only an empty stack stays put)
+  //     +                    n === 1        (0 + a = a)
+  //     * - / % `            n === 1, d[0] is 0   ([a] -> [0] first, then fixed)
+  //     \                    n >= 2, top two identical
+  //     :                    NOT a fixed point: an empty stack gets 0,0, any
+  //                          other stack gets one more copy of its top, every
+  //                          tick. Done here as a direct push so the pile of
+  //                          literal 0s (a dwell-tick count) is identical.
+  //
+  // Signed zero: JS has +0 and -0, and the real path does produce -0 (r, [ ]
+  // flip a 0 delta; a negative * 0 and 0 / a negative give a -0 value). They
+  // compare equal and print the same, but they are different values to
+  // Object.is and to anything that looks at float bits, so the checks below
+  // use Object.is where a sign could change the result (a -0 on the stack gets
+  // one real tick to settle before it parks), and r [ ] x apply their exact
+  // writes to the zero delta instead of leaving it alone.
+  //
+  // Not eligible (return false, run normally): string mode, _skipAdvance set
+  // (PAWS/IIPC hold must be consumed by a real tick), any tracing, TOSS under
+  // MODE queue/invert, S-mode (it rewrites the cell on [ ]), a cell whose code
+  // this IP has remapped with IMAP, and an IP that is outside the wrap bounds
+  // (the real _advance would move it back inside).
+  //
+  // Returns true if the tick for this IP was fully handled here.
+  _standby(ip){
+    if(ip.stringMode||ip._skipAdvance||this.traceGlobal||ip.tracing||ip._switchmode)return false;
+    const tp=ip.toss._ip;
+    if(tp&&(tp._invertmode||tp._queuemode))return false;
+    const S=this.space,c=S.get(ip.x,ip.y,ip.z),d=ip.toss.d,n=d.length;
+    // IMAP: a remapped code runs as something else, so the table below no longer
+    // describes this cell. Leave those to the normal path.
+    const im=ip._imap;
+    if(im!==undefined&&im.has(c))return false;
+    switch(c){
+      case 32:case 122:case 91:case 93:case 114:break;
+      case 36:case 110:case 120:case 119:case 107:if(n!==0)return false;break;
+      case 43:if(n!==1||Object.is(d[0],-0))return false;break;
+      case 42:case 45:case 47:case 37:case 96:if(n!==1||!Object.is(d[0],0))return false;break;
+      case 92:if(n<2||!Object.is(d[n-1],d[n-2]))return false;break;
+      case 58:break;
+      default:return false;
+    }
+    // Same inside-the-bounds test _wrap()/_advance() use (without allowNeg the
+    // lower edge is max(0,min), written as two plain compares because the
+    // Math.max form measured ~4x slower per parked IP). Checked after the
+    // stack test and before any write, so a false return leaves the IP untouched.
+    const b=S.getBounds();
+    if(ip.x<b.x0||ip.x>b.x1||ip.y<b.y0||ip.y>b.y1||ip.z<b.z0||ip.z>b.z1)return false;
+    if(!this.allowNeg&&(ip.x<0||ip.y<0||ip.z<0))return false;
+    // The only writes: exactly what the real instruction would have written.
+    switch(c){
+      case 58:if(n)d.push(d[n-1]);else d.push(0,0);break;
+      case 114:ip.dx=-ip.dx;ip.dy=-ip.dy;ip.dz=-ip.dz;break;
+      case 91:{const nx=ip.dy,ny=-ip.dx;ip.dx=nx;ip.dy=ny}break;
+      case 93:{const nx=-ip.dy,ny=ip.dx;ip.dx=nx;ip.dy=ny}break;
+      case 120:ip.dx=0;ip.dy=0;ip.dz=0;break;
+    }
+    return true;
   }
   // ── step() — advance every live IP by one instruction ──────────
   //
@@ -605,6 +684,10 @@ class Interpreter{
       if(!ip.alive)continue;
       if(ip._wakeup){ip._wakeup = false; ip.dormant = false}
       if(ip.dormant){next.push(ip);continue;}
+
+      // Standby: delta (0,0,0) on an instruction whose effect is nil (see _standby).
+      // Skips the heatmap visit, the trace bookkeeping and _advance for this tick.
+      if(ip.dx===0&&ip.dy===0&&ip.dz===0&&this._standby(ip)){next.push(ip);continue;}
 
       const c=this.space.get(ip.x,ip.y,ip.z);
 
