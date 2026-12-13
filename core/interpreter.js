@@ -242,9 +242,9 @@ class InstructionExecutor{
       // s store: write to the LITERAL next cell (no space-skipping)
       case 115:{const c=t.pop();this._stepRaw(ip);S.set(ip.x,ip.y,ip.z,c)}break;
       // g: pop coords (dims-aware), push cell value
-      case 103:{const v=this._popCoords(ip);const gx=v.x+ip.sx,gy=v.y+ip.sy,gz=v.z+ip.sz;if(!I.allowNeg&&(gx<0||gy<0||gz<0)){t.push(0);break;}t.push(S.get(gx,gy,gz));I.pgFlash.push({x:gx,y:gy,z:gz,type:'g',ttl:8});}break;
+      case 103:{const v=this._popCoords(ip);const gx=v.x+ip.sx,gy=v.y+ip.sy,gz=v.z+ip.sz;if(!I.allowNeg&&(gx<0||gy<0||gz<0)){t.push(0);break;}t.push(S.get(gx,gy,gz));if(I.heat)I.pgFlash.push({x:gx,y:gy,z:gz,type:'g',ttl:8});}break;
       // p: pop coords (dims-aware), then pop value, write cell
-      case 112:{const v=this._popCoords(ip);const px=v.x+ip.sx,py=v.y+ip.sy,pz=v.z+ip.sz;const c=t.pop();if(!I.allowNeg&&(px<0||py<0||pz<0))break;S.set(px,py,pz,c);I.pgFlash.push({x:px,y:py,z:pz,type:'p',ttl:8});}break;
+      case 112:{const v=this._popCoords(ip);const px=v.x+ip.sx,py=v.y+ip.sy,pz=v.z+ip.sz;const c=t.pop();if(!I.allowNeg&&(px<0||py<0||pz<0))break;S.set(px,py,pz,c);if(I.heat)I.pgFlash.push({x:px,y:py,z:pz,type:'p',ttl:8});}break;
       // { Begin Block
       // Spec order:
       //   1. Pop n.
@@ -433,6 +433,7 @@ class Interpreter{
     this.traceGlobal=false;this.breakpoints=[];
     this.exec=new InstructionExecutor(this);
     this.onHalt=null;this.onOut=null;this.onBreak=null;
+    this.heat=true;         // record heatmap visits and p/g flashes (IDE overlays; headless/threaded runs set false)
     this.heatmap=new Map(); // cellKey → Map(ipId → visitCount)
     this.pgFlash=[];        // [{x,y,z,type:'p'|'g',ttl}]
   }
@@ -622,6 +623,130 @@ class Interpreter{
     }
     return true;
   }
+  // ── _runIp(ip, next) — one IP's turn within a tick ──────────────
+  //
+  // The body of step()'s phase-2 loop, unchanged except that `continue` became
+  // `return`. `next` is the array collecting this tick's survivors, in order.
+  // Nothing outside this method may assume more than that: it reads and writes
+  // the IP, funge-space, the output and (for t) this.deadIps/next only.
+  // The threaded engine (mthr.js) runs the same method on the main thread for
+  // every IP it cannot apply a worker's result for, so there is exactly one
+  // definition of what a turn does.
+  _runIp(ip,next){
+    if(!ip.alive)return;
+    if(ip._wakeup){ip._wakeup = false; ip.dormant = false}
+    if(ip.dormant){next.push(ip);return;}
+
+    // Standby: delta (0,0,0) on an instruction whose effect is nil (see _standby).
+    // Skips the heatmap visit, the trace bookkeeping and _advance for this tick.
+    if(ip.dx===0&&ip.dy===0&&ip.dz===0&&this._standby(ip)){next.push(ip);return;}
+
+    const c=this.space.get(ip.x,ip.y,ip.z);
+
+    // Record visit in heatmap: cellKey → Map(ipId → visitCount)
+    // (heat=false skips this; the headless/threaded engine turns it off)
+    if(this.heat){
+      const hk=`${ip.x}|${ip.y}|${ip.z}`;
+      if(!this.heatmap.has(hk))this.heatmap.set(hk,new Map());
+      const ipMap=this.heatmap.get(hk);ipMap.set(ip.id,(ipMap.get(ip.id)||0)+1);
+    }
+
+    const doTrace=(this.traceGlobal||ip.tracing)&&Interpreter._shouldTrace(c);
+
+    // Snapshot delta and enable stack recording before execution (for trace diff)
+    let tracePre=null;
+    if(doTrace){
+      tracePre={ddx:ip.dx,ddy:ip.dy,ddz:ip.dz};
+      ip.toss._rec={popped:[],pushed:[]};
+    }
+
+    // ── Execute instruction ───────────────────────────────
+    if(ip.stringMode){
+      if(c===34){
+        // Closing " — exit string mode. Falls through to trace-post below.
+        ip.stringMode=false;
+      } else if(c===32){
+        // SGML-space rule (Funge-98 spec §6):
+        // A run of one or more spaces inside a string counts as a SINGLE space (32).
+        // Only one 32 is pushed regardless of how many consecutive spaces there are.
+        // This matches how spaces are skipped in normal mode — the program text
+        // can freely use multiple spaces for alignment without affecting string values.
+        ip.toss.push(32); // push exactly one space for the entire run
+        this._advance(ip);
+        let g=0;
+        while(this.space.get(ip.x,ip.y,ip.z)===32&&g++<1e5){
+          ip.x+=ip.dx;ip.y+=ip.dy;ip.z+=ip.dz;this._wrap(ip);
+        }
+        // Emit trace entry for the space push before continuing
+        if(tracePre){
+          const rec=ip.toss._rec||{popped:[],pushed:[]};ip.toss._rec=null;
+          ip.traceLog.push({tick:this.tick,ipId:ip.id,x:ip.x,y:ip.y,z:ip.z,code:c,popped:rec.popped,pushed:rec.pushed,dir:null,fullStack:null});
+          if(ip.traceLog.length>10000)ip.traceLog.shift();
+        }
+        if(ip.alive){
+          if(ip._fork){this._advance(ip._fork);next.push(ip._fork);ip._fork=null;}
+          next.push(ip);
+        }else this.deadIps.push(ip);
+        return;
+      }
+      else{ip.toss.push(c);}
+    }else{
+      this.exec.run(c,ip);
+    }
+    if(ip._switchmode){
+      // MODE switchmode: when a paired bracket executes, overwrite the cell
+      // it's sitting on with its partner instruction. This creates a toggle
+      // that alternates between the two forms each time it is executed,
+      // letting coincident IPs take different paths on successive passes.
+      const _sp={91:93,93:91,123:125,125:123,40:41,41:40}; // [ ] { } ( )
+      if(_sp[c]!==undefined) this.space.set(ip.x,ip.y,ip.z,_sp[c]);
+    }
+    // — Trace post —
+    if(tracePre){
+      const rec=ip.toss._rec||{popped:[],pushed:[]};
+      ip.toss._rec=null;
+      const entry={
+        tick:this.tick,ipId:ip.id,
+        x:ip.x,y:ip.y,z:ip.z,
+        code:c,
+        popped:rec.popped,pushed:rec.pushed,
+        dir:null,
+        fullStack:null
+      };
+      // Direction change?
+      if(ip.dx!==tracePre.ddx||ip.dy!==tracePre.ddy||ip.dz!==tracePre.ddz){
+        entry.dir={
+          from:{dx:tracePre.ddx,dy:tracePre.ddy,dz:tracePre.ddz},
+          to:{dx:ip.dx,dy:ip.dy,dz:ip.dz},
+          by:Interpreter._dirCause(c)||'?'
+        };
+      }
+      if(doTrace){
+        ip.traceLog.push(entry);
+        if(ip.traceLog.length>10000)ip.traceLog.shift();
+      }
+    }
+    // ── Advance and collect ──────────────────────────────────
+    if(ip.alive){
+      // _skipAdvance is set by PAWS (Q instruction) to hold the IP in place
+      // for one tick while a setTimeout fires to restore the delta, and by IIPC.
+      // to hold the IP in place entirely until it is activated by another IP.
+      if(ip._skipAdvance||ip.dormant){ip._skipAdvance=false;}else{this._advance(ip);}
+
+      // If this tick produced a fork (t instruction), advance the child
+      // IP past the t cell and add it to next tick's roster.
+      if(ip._fork){this._advance(ip._fork);next.push(ip._fork);ip._fork=null;}
+
+      next.push(ip);
+    }else{
+      this.deadIps.push(ip);
+    }
+  }
+  // Runs every IP's turn for this tick, in list order. step() calls this; the
+  // threaded engine (mthr.js) replaces it on its interpreter instance.
+  _runAll(next){
+    for(const ip of this.ips)this._runIp(ip,next);
+  }
   // ── step() — advance every live IP by one instruction ──────────
   //
   // Called once per "tick" from the UI run loop (or manually for step/walk).
@@ -648,8 +773,10 @@ class Interpreter{
     // ── Phase 1: Breakpoint pre-pass ─────────────────────────
     // After a resume we skip one pre-pass to avoid immediately re-triggering
     // the breakpoint we just unpaused from.
+    // With no breakpoints the pass can neither pause nor change anything, and it
+    // costs a funge-space lookup per IP per tick, so it is skipped.
     const skipBp=this._skipBpOnce;this._skipBpOnce=false;
-    for(const ip of this.ips){
+    if(this.breakpoints.length)for(const ip of this.ips){
       if(!ip.alive)continue;
       if(ip.dormant){continue;}
       const c=this.space.get(ip.x,ip.y,ip.z);
@@ -678,115 +805,9 @@ class Interpreter{
     this.tick++;
 
     // Age p/g flash overlays (each lives for 8 ticks)
-    this.pgFlash=this.pgFlash.filter(f=>{f.ttl--;return f.ttl>0;});
+    if(this.pgFlash.length)this.pgFlash=this.pgFlash.filter(f=>{f.ttl--;return f.ttl>0;});
 
-    for(const ip of this.ips){
-      if(!ip.alive)continue;
-      if(ip._wakeup){ip._wakeup = false; ip.dormant = false}
-      if(ip.dormant){next.push(ip);continue;}
-
-      // Standby: delta (0,0,0) on an instruction whose effect is nil (see _standby).
-      // Skips the heatmap visit, the trace bookkeeping and _advance for this tick.
-      if(ip.dx===0&&ip.dy===0&&ip.dz===0&&this._standby(ip)){next.push(ip);continue;}
-
-      const c=this.space.get(ip.x,ip.y,ip.z);
-
-      // Record visit in heatmap: cellKey → Map(ipId → visitCount)
-      const hk=`${ip.x}|${ip.y}|${ip.z}`;
-      if(!this.heatmap.has(hk))this.heatmap.set(hk,new Map());
-      const ipMap=this.heatmap.get(hk);ipMap.set(ip.id,(ipMap.get(ip.id)||0)+1);
-
-      const doTrace=(this.traceGlobal||ip.tracing)&&Interpreter._shouldTrace(c);
-
-      // Snapshot delta and enable stack recording before execution (for trace diff)
-      let tracePre=null;
-      if(doTrace){
-        tracePre={ddx:ip.dx,ddy:ip.dy,ddz:ip.dz};
-        ip.toss._rec={popped:[],pushed:[]};
-      }
-
-      // ── Execute instruction ───────────────────────────────
-      if(ip.stringMode){
-        if(c===34){
-          // Closing " — exit string mode. Falls through to trace-post below.
-          ip.stringMode=false;
-        } else if(c===32){
-          // SGML-space rule (Funge-98 spec §6):
-          // A run of one or more spaces inside a string counts as a SINGLE space (32).
-          // Only one 32 is pushed regardless of how many consecutive spaces there are.
-          // This matches how spaces are skipped in normal mode — the program text
-          // can freely use multiple spaces for alignment without affecting string values.
-          ip.toss.push(32); // push exactly one space for the entire run
-          this._advance(ip);
-          let g=0;
-          while(this.space.get(ip.x,ip.y,ip.z)===32&&g++<1e5){
-            ip.x+=ip.dx;ip.y+=ip.dy;ip.z+=ip.dz;this._wrap(ip);
-          }
-          // Emit trace entry for the space push before continuing
-          if(tracePre){
-            const rec=ip.toss._rec||{popped:[],pushed:[]};ip.toss._rec=null;
-            ip.traceLog.push({tick:this.tick,ipId:ip.id,x:ip.x,y:ip.y,z:ip.z,code:c,popped:rec.popped,pushed:rec.pushed,dir:null,fullStack:null});
-            if(ip.traceLog.length>10000)ip.traceLog.shift();
-          }
-          if(ip.alive){
-            if(ip._fork){this._advance(ip._fork);next.push(ip._fork);ip._fork=null;}
-            next.push(ip);
-          }else this.deadIps.push(ip);
-          continue;
-        }
-        else{ip.toss.push(c);}
-      }else{
-        this.exec.run(c,ip);
-      }
-      if(ip._switchmode){
-        // MODE switchmode: when a paired bracket executes, overwrite the cell
-        // it's sitting on with its partner instruction. This creates a toggle
-        // that alternates between the two forms each time it is executed,
-        // letting coincident IPs take different paths on successive passes.
-        const _sp={91:93,93:91,123:125,125:123,40:41,41:40}; // [ ] { } ( )
-        if(_sp[c]!==undefined) this.space.set(ip.x,ip.y,ip.z,_sp[c]);
-      }
-      // — Trace post —
-      if(tracePre){
-        const rec=ip.toss._rec||{popped:[],pushed:[]};
-        ip.toss._rec=null;
-        const entry={
-          tick:this.tick,ipId:ip.id,
-          x:ip.x,y:ip.y,z:ip.z,
-          code:c,
-          popped:rec.popped,pushed:rec.pushed,
-          dir:null,
-          fullStack:null
-        };
-        // Direction change?
-        if(ip.dx!==tracePre.ddx||ip.dy!==tracePre.ddy||ip.dz!==tracePre.ddz){
-          entry.dir={
-            from:{dx:tracePre.ddx,dy:tracePre.ddy,dz:tracePre.ddz},
-            to:{dx:ip.dx,dy:ip.dy,dz:ip.dz},
-            by:Interpreter._dirCause(c)||'?'
-          };
-        }
-        if(doTrace){
-          ip.traceLog.push(entry);
-          if(ip.traceLog.length>10000)ip.traceLog.shift();
-        }
-      }
-      // ── Advance and collect ──────────────────────────────────
-      if(ip.alive){
-        // _skipAdvance is set by PAWS (Q instruction) to hold the IP in place
-        // for one tick while a setTimeout fires to restore the delta, and by IIPC.
-        // to hold the IP in place entirely until it is activated by another IP.
-        if(ip._skipAdvance||ip.dormant){ip._skipAdvance=false;}else{this._advance(ip);}
-
-        // If this tick produced a fork (t instruction), advance the child
-        // IP past the t cell and add it to next tick's roster.
-        if(ip._fork){this._advance(ip._fork);next.push(ip._fork);ip._fork=null;}
-
-        next.push(ip);
-      }else{
-        this.deadIps.push(ip);
-      }
-    }
+    this._runAll(next);
 
     // ── Phase 3: Collect ─────────────────────────────────────
     this.ips=next;
