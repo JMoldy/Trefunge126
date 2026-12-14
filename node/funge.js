@@ -13,10 +13,12 @@
    as they are, so a fix made there is a fix here. Only the surroundings differ.
 
    Options
-     --dims 1|2|3     Funge dimensions. Default: 3 if the source has a form
-                      feed or a save has z cells, otherwise 2.
+     --dims 1|2|3     Funge dimensions. Default: what a .tf126 save was saved
+                      with; otherwise 3 if the source has a form feed or z
+                      cells, else 2.
      --neg            Negative coordinates on.   --no-neg: off.
-                      Default: on if a save has cells at negative coordinates.
+                      Default: what a .tf126 save was saved with; otherwise on
+                      if there are cells at negative coordinates.
      --cores N|auto   Run on N threads (the threaded engine, mthr.js). Results
                       are identical, only speed changes. Default: off, and
                       then the MTHR fingerprint's C instruction reflects.
@@ -122,11 +124,13 @@ function loadProgram(I, opts) {
   try { buf = fs.readFileSync(opts.file); } catch (e) { fail('cannot read ' + opts.file + ' (' + e.code + ')'); }
   let text = buf.toString(opts.utf8 ? 'utf8' : 'latin1');
   if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
-  let cells = null;
+  let cells = null, saved = {};   // saved: the options the IDE recorded in a .tf126
   if (text.trimStart().startsWith('{')) {   // same test the IDE uses for a save
-    try { const o = JSON.parse(text); if (o && o.format === 'trefunge98' && Array.isArray(o.cells)) cells = o.cells; } catch (e) { /* plain text then */ }
+    try { const o = JSON.parse(text); if (o && o.format === 'trefunge98' && Array.isArray(o.cells)) { cells = o.cells; if (o.options && typeof o.options === 'object') saved = o.options; } } catch (e) { /* plain text then */ }
   }
-  let dims = opts.dims, neg = opts.neg;
+  let dims = opts.dims, neg = opts.neg;   // a flag on the command line beats the save, the save beats guessing
+  if (dims === 'auto' && (saved.dims === 1 || saved.dims === 2 || saved.dims === 3)) dims = saved.dims;
+  if (neg === 'auto' && typeof saved.negSpace === 'boolean') neg = saved.negSpace;
   if (dims === 'auto') dims = cells ? (cells.some(c => c.z) ? 3 : 2) : (text.includes('\f') ? 3 : 2);
   if (neg === 'auto') neg = !!cells && cells.some(c => c.x < 0 || c.y < 0 || c.z < 0);
   I.dims = dims; I.allowNeg = neg;

@@ -294,7 +294,7 @@ canvas.bpcanvas{display:block;margin:3px 0;border:1px solid var(--border);max-he
     <div class="sep"></div>
     <span id="edittools" style="display:flex;gap:4px;align-items:center">
       <button id="btnLoad">⬇ Load</button>
-      <input id="fileInput" type="file" accept=".b98,.json,.txt" style="display:none"/>
+      <input id="fileInput" type="file" accept=".b98,.tf126,.txt" style="display:none"/>
       <span id="clearwrap" style="display:flex;gap:3px;align-items:center">
         <button id="btnClear" class="danger">🗑 Clear</button>
         <span id="clearconfirm">
@@ -303,8 +303,8 @@ canvas.bpcanvas{display:block;margin:3px 0;border:1px solid var(--border);max-he
           <button id="btnClearNo" class="small">No</button>
         </span>
       </span>
-      <button id="btnExportB98">⬆ .b98</button>
-      <button id="btnExportJSON">⬆ .json</button>
+      <button id="btnExportB98" title="Plain program text. Cells that are not printable characters (plain numbers) are saved as spaces.">⬆ .b98</button>
+      <button id="btnExportJSON" title="Full save: every cell value, annotations, and the options it was run under (dimensions, negative coordinates). JSON text inside.">⬆ .tf126</button>
     </span>
     <span id="statustext">tick:0 | ips:0</span>
   </div>
