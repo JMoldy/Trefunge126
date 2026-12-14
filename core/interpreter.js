@@ -264,9 +264,11 @@ class InstructionExecutor{
       // _ horizontal if: go west if non-zero, east if zero (x-axis)
       // | vertical if:   go north if non-zero, south if zero (y-axis)
       // m z-axis if:     go high (+z) if non-zero, low (-z) if zero (Trefunge only)
-      case 95:{const v=t.pop();ip.dx=v?-1:1;ip.dy=0;ip.dz=0}break;
-      case 124:{const v=t.pop();ip.dx=0;ip.dy=v?-1:1;ip.dz=0}break;
-      case 109:{const v=t.pop();ip.dx=0;ip.dy=0;ip.dz=v?1:-1}break;
+      // In hovermode (MODE H) each acts as the instruction it picks, which adds to the delta
+      // instead of setting it: _ is < or >, | is ^ or v, m is l or h (same as the lut entries above).
+      case 95:{const v=t.pop();if(ip._hovermode)ip.dx+=v?-1:1;else{ip.dx=v?-1:1;ip.dy=0;ip.dz=0}}break;
+      case 124:{const v=t.pop();if(ip._hovermode)ip.dy+=v?-1:1;else{ip.dx=0;ip.dy=v?-1:1;ip.dz=0}}break;
+      case 109:{const v=t.pop();if(ip._hovermode)ip.dz+=v?1:-1;else{ip.dx=0;ip.dy=0;ip.dz=v?1:-1}}break;
       case 119:{const b=t.pop(),a=t.pop();if(a>b){const nx=-ip.dy,ny=ip.dx;ip.dx=nx;ip.dy=ny}else if(a<b){const nx=ip.dy,ny=-ip.dx;ip.dx=nx;ip.dy=ny}}break;
       case 91:{const nx=ip.dy,ny=-ip.dx;ip.dx=nx;ip.dy=ny}break;case 93:{const nx=-ip.dy,ny=ip.dx;ip.dx=nx;ip.dy=ny}break;
       // x: set delta — dims-aware pop
@@ -344,7 +346,7 @@ class InstructionExecutor{
         if(I.dims>=2)ot.push(ip.sy);
         if(I.dims>=3)ot.push(ip.sz);
         // 4. Old TOSS becomes SOSS; new empty TOSS is current
-        ip.soss.push(ot);ip.toss=new Stack();
+        ip.soss.push(ot);ip.toss=new Stack();ip.toss._ip=ip;
         // 5. Transfer captured items to new TOSS
         xfer.forEach(v=>ip.toss.push(v));
         // 6. Advance storage offset to cell after {
