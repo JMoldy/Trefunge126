@@ -386,7 +386,7 @@ const REF=[
   {title:'Conditionals',rows:[['_','(v) → right if 0, left otherwise'],['|','(v) → down if 0, up otherwise'],['m','(v) → high if 0, low otherwise'],['w','(b,a) → turn left/right/straight based on a vs b']]},
   {title:'Turns',rows:[['[','Turn 90° left (CCW)'],[']','Turn 90° right (CW)']]},
   {title:'Arithmetic',rows:[['+','(b,a) → a+b'],['-','(b,a) → a−b'],['*','(b,a) → a×b'],['/','(b,a) → a÷b (trunc)'],['%','(b,a) → a mod b'],['`','(b,a) → 1 if a>b, else 0'],['!','(v) → logical NOT']]},
-  {title:'Stack',rows:[['0–9','Push digit'],['a–f','Push 10–15'],['$','Pop and discard'],[':','Duplicate top'],['\\\\','Swap top two'],['n','Clear stack']]},
+  {title:'Stack',rows:[['0–9','Push digit'],['a–f','Push 10–15'],['$','Pop and discard'],[':','Duplicate top'],['\\','Swap top two'],['n','Clear stack']]},
   {title:'I/O',rows:[['.','(v) → output as integer'],[',','(v) → output as ASCII char'],['~','→ read one char (reflect if empty)'],['&','→ read integer (reflect if empty)']]},
   {title:'String Mode',rows:[['"','Toggle string mode — push char codes until next "'],[`'`,'Fetch — push code of next cell, skip it'],['s','Store — write to next cell, skip it']]},
   {title:'Flow',rows:[['#','Trampoline — skip next cell'],[';','Jump — skip until next ;'],['j','(n) → jump n cells'],['k','(n) → execute next instruction n times']]},
