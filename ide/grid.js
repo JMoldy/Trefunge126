@@ -225,6 +225,25 @@ function drawGrid(){
   ctx.fillStyle=TC.rulerMaj;
   ctx.textAlign='center'; ctx.fillText(_axisH, rW/2+2, 12);   // e.g. "X" above horizontal ruler
   ctx.textAlign='right';  ctx.fillText(_axisV, rW-3, rH/2+4); // e.g. "Y" left of vertical ruler
+  // Area notes: per frame, the cells of each chunk that fall inside the window (plus a one-cell margin, so the
+  // outline knows a chunk carries on past the edge). The size is bounded by the window, not by the chunk.
+  const areaNotes=[];
+  if(annotations.size){
+    const p0=viewCoords(-1,-1),p1=viewCoords(cols,rows);
+    const lo=[Math.min(p0.x,p1.x),Math.min(p0.y,p1.y),Math.min(p0.z,p1.z)],hi=[Math.max(p0.x,p1.x),Math.max(p0.y,p1.y),Math.max(p0.z,p1.z)];
+    for(const a of annotations.values()){
+      if(!a.area)continue;
+      let set=null;
+      for(const[rx,ry,rz,rw,rh] of a.area){
+        if(rz<lo[2]||rz>hi[2])continue;
+        const x0=Math.max(rx,lo[0]),x1=Math.min(rx+rw-1,hi[0]),y0=Math.max(ry,lo[1]),y1=Math.min(ry+rh-1,hi[1]);
+        if(x0>x1||y0>y1)continue;
+        if(!set)set=new Set();
+        for(let yy=y0;yy<=y1;yy++)for(let xx=x0;xx<=x1;xx++)set.add(`${xx},${yy},${rz}`);
+      }
+      if(set)areaNotes.push({set,color:a.color});
+    }
+  }
   ctx.font=`${cellFs}px monospace`;ctx.textAlign='center';
   for(let r=0;r<rows;r++){
     for(let c=0;c<cols;c++){
@@ -259,6 +278,27 @@ function drawGrid(){
         ctx.strokeStyle='rgba(255,180,0,1)';ctx.lineWidth=2;ctx.strokeRect(px+sx+1,py+sy+1,CELL-2,CELL-2);ctx.lineWidth=1;
       }
     }
+  }
+  // ── Note areas: a light outline round the outer edge of each chunk ──
+  // Drawn after the cells, centred on the grid lines, as one path per note so crossings don't double up.
+  if(areaNotes.length){
+    ctx.save();
+    ctx.globalAlpha=NOTE_EDGE_ALPHA;ctx.lineWidth=NOTE_EDGE_PX;ctx.lineCap='square';
+    for(const an of areaNotes){
+      ctx.strokeStyle=an.color;ctx.beginPath();
+      for(let r=0;r<rows;r++)for(let c=0;c<cols;c++){
+        const p=viewCoords(c,r);
+        if(!an.set.has(`${p.x},${p.y},${p.z}`))continue;
+        const inSet=(dc,dr)=>{const q=viewCoords(c+dc,r+dr);return an.set.has(`${q.x},${q.y},${q.z}`);};
+        const px=rW+c*CELL,py=rH+r*CELL;
+        if(!inSet(0,-1)){ctx.moveTo(px,py);ctx.lineTo(px+CELL,py);}
+        if(!inSet(0,1)){ctx.moveTo(px,py+CELL);ctx.lineTo(px+CELL,py+CELL);}
+        if(!inSet(-1,0)){ctx.moveTo(px,py);ctx.lineTo(px,py+CELL);}
+        if(!inSet(1,0)){ctx.moveTo(px+CELL,py);ctx.lineTo(px+CELL,py+CELL);}
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
   }
   // ── Hotpath heatmap overlay ───────────────────────────────
   if(showHotpath&&appMode==='run'&&interp&&interp.heatmap.size){
@@ -425,22 +465,23 @@ function _schedulePointerRedraw(){
   requestAnimationFrame(()=>{_plRedrawQueued=false;if(document.pointerLockElement===canvas)drawGrid();});
 }
 
-// Tooltip for non-printing characters + annotation notes (after 2s of hover) + flow ghost hover tracking
+// Tooltip for non-printing characters + annotation notes (after NOTE_HOVER_MS of hover) + flow ghost hover tracking
 const _tt=document.getElementById('celltooltip');
 function _resetNoteHover(){clearTimeout(_noteTimer);_noteTimer=null;_hoverKey=null;_noteReady=false;}
 // Recomputes the tooltip for whichever cell is under _mouseClient. Called from mousemove AND from the 2s
 // note timer; the timer is what lets a motionless mouse get the note, since mousemove stops firing.
+// A note covering a chunk answers for every cell of it, and moving around inside the chunk keeps its tooltip up.
 function _updateCellTip(){
   const{cx,cy,cz}=canvasCell({clientX:_mouseClient.x,clientY:_mouseClient.y});
   if(cx==null){_tt.style.display='none';_resetNoteHover();return;}
   const S=appMode==='run'&&interp?interp.space:editSpace;
   const c=S.get(cx,cy,cz);
   const key=`${cx},${cy},${cz}`;
-  const annot=annotations.get(key);
-  // Restart the 2s clock whenever the hovered cell changes or its note has gone away
-  if(key!==_hoverKey||!annot){
+  const hit=noteAt(cx,cy,cz),annot=hit&&hit.a,nkey=hit&&hit.key;
+  // Restart the clock whenever the hovered note changes or its note has gone away
+  if(nkey!==_hoverKey||!annot){
     _resetNoteHover();
-    if(annot){_hoverKey=key;_noteTimer=setTimeout(()=>{_noteTimer=null;_noteReady=true;_updateCellTip();},2000);}
+    if(annot){_hoverKey=nkey;_noteTimer=setTimeout(()=>{_noteTimer=null;_noteReady=true;_updateCellTip();},NOTE_HOVER_MS);}
   }
   if(annot&&_noteReady){
     // Notes are free text (often multi-line): keep newlines, wrap at a max width. The #celltooltip

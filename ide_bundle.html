@@ -134,6 +134,23 @@ canvas.bpcanvas{display:block;margin:3px 0;border:1px solid var(--border);max-he
 .opt-row{display:flex;align-items:center;gap:6px;padding:4px 0;font-size:0.85em}
 .opt-label{color:var(--text);min-width:80px;font-size:0.85em}
 .opt-note{font-size:0.69em;color:var(--text-muted);line-height:1.4em;padding:0 0 6px 0}
+
+/* ── files panel ── */
+.fs-drop{border:1px dashed var(--border);border-radius:var(--btn-radius,3px);padding:8px;margin-bottom:4px;font-size:0.72em;color:var(--text-muted);text-align:center}
+.fs-drop.over{border-color:var(--accent);color:var(--text)}
+.fs-row{display:flex;align-items:center;gap:4px;padding:2px 0;font-size:0.75em;border-bottom:1px solid var(--border)}
+.fs-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text)}
+.fs-size{color:var(--text-muted);font-size:0.9em;white-space:nowrap}
+.fs-ref-ok{color:var(--in-color,#4c4)}
+.fs-ref-failed{color:var(--danger-text,#d55);cursor:help}
+.fs-banner{display:flex;align-items:center;flex-wrap:wrap;gap:4px;font-size:0.72em;color:var(--text);padding:4px 5px;margin-bottom:6px;border:1px solid var(--accent);border-radius:var(--btn-radius,3px)}
+.fs-refadd{display:flex;flex-direction:column;gap:3px;margin-top:4px}
+.fs-refadd input{background:var(--input-bg);border:1px solid var(--border);color:var(--text);font-family:inherit;font-size:0.75em;padding:2px 4px;border-radius:3px;box-sizing:border-box;width:100%}
+#fsModal{position:fixed;left:0;top:0;right:0;bottom:0;background:rgba(0,0,0,0.5);display:flex;align-items:center;justify-content:center;z-index:9500}
+#fsModal .fs-box{background:var(--bg2);color:var(--text);border:1px solid var(--accent);border-radius:4px;padding:12px 14px;max-width:380px;box-shadow:0 4px 20px rgba(0,0,0,0.5);font-size:0.85em;line-height:1.4em}
+#fsModal .fs-title{font-weight:bold;margin-bottom:6px}
+#fsModal .fs-names{font-family:monospace;font-size:0.9em;white-space:pre;overflow:hidden;text-overflow:ellipsis;color:var(--text);margin:6px 0 10px 0;max-height:12em;overflow-y:auto}
+#fsModal .fs-btns{display:flex;gap:6px;justify-content:flex-end}
 .theme-grid{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-bottom:8px}
 .theme-btn{padding:5px 4px;font-size:0.72em;text-align:center;cursor:pointer;
   border:1px solid var(--border);border-radius:var(--btn-radius,3px);
@@ -498,10 +515,44 @@ canvas.bpcanvas{display:block;margin:3px 0;border:1px solid var(--border);max-he
           </div>
         </div>
       </div>
+      <div class="rpanelwrap" id="wrap-files">
+        <div class="rhandle" id="handle-files"></div>
+        <div class="rpanel closed" id="panel-files" style="width:270px">
+          <div class="phdr">📁 Files
+            <span style="display:flex;gap:3px;margin-left:auto">
+              <button class="small" id="btnFsAdd" title="Add files to the store">＋</button>
+              <button class="small" id="btnFsFolder" title="Add a folder: every file in it, skipping hidden files and node_modules">📂</button>
+              <button class="small danger" id="btnFsClear" title="Remove every file from the store">🗑</button>
+              <button class="small" title="Close panel" onclick="togglePanel('files')">✕</button>
+            </span>
+          </div>
+          <input id="fsFileInput" type="file" multiple style="display:none"/>
+          <input id="fsDirInput" type="file" webkitdirectory multiple style="display:none"/>
+          <div id="filescontent">
+            <div class="opt-note" id="fsStatus"></div>
+            <div id="fsBanner"></div>
+            <div id="fsDrop" class="fs-drop">Drop files or a folder here</div>
+            <div class="opt-note">Programs reach these files with the i and o instructions, by relative name.</div>
+            <div id="fsList"></div>
+            <div class="ref-section" style="margin-top:10px">
+              <div class="ref-title">Auto-load references</div>
+              <div id="fsRefs"></div>
+              <div class="fs-refadd">
+                <input type="text" id="fsRefPath" placeholder="name the program uses, e.g. data/in.txt" spellcheck="false">
+                <input type="text" id="fsRefUrl" placeholder="where to fetch it from (url or relative path)" spellcheck="false">
+                <button class="small" id="btnFsRefAdd">Add reference</button>
+              </div>
+              <div class="opt-note" style="margin-top:6px">Ticked references are fetched when the page loads. A browser won't fetch other local files when this page is opened as a file (file:///), so there use Add folder or drop the files; references work when the page is served over http(s).</div>
+            </div>
+            <div class="opt-note">Files, references and folder names stay in this browser. They are never written into .tf126 saves.</div>
+          </div>
+        </div>
+      </div>
       <div id="tabstrip">
         <div class="vtab open" id="tab-bp"    onclick="togglePanel('bp')">   <span>📋 Blueprints</span></div>
         <div class="vtab"      id="tab-ascii" onclick="togglePanel('ascii')"><span>📊 ASCII</span></div>
         <div class="vtab"      id="tab-ref"   onclick="togglePanel('ref')">  <span>📖 Reference</span></div>
+        <div class="vtab"      id="tab-files" onclick="togglePanel('files')"><span>📁 Files</span></div>
         <div class="vtab"      id="tab-opts"  onclick="togglePanel('opts')"> <span>⚙ Options</span></div>
       </div>
     </div>
@@ -547,7 +598,7 @@ canvas.bpcanvas{display:block;margin:3px 0;border:1px solid var(--border);max-he
 
 <div id="noteModal" style="position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:9000;align-items:center;justify-content:center">
   <div style="background:var(--bg1);border:1px solid var(--border);border-radius:var(--btn-radius,3px);padding:14px;width:300px;display:flex;flex-direction:column;gap:8px">
-    <div style="font-size:0.82em;font-weight:bold;color:var(--text-dim)">Cell Note</div>
+    <div id="noteTitle" style="font-size:0.82em;font-weight:bold;color:var(--text-dim)">Cell Note</div>
     <textarea id="noteTA" rows="4" placeholder="Note…" style="background:var(--input-bg);border:1px solid var(--border);color:var(--text);font-family:inherit;font-size:0.82em;padding:4px 6px;border-radius:3px;resize:vertical"></textarea>
     <div style="display:flex;gap:5px;flex-wrap:wrap">
       <div class="note-color-swatch" data-color="#f0c040" title="Note"       style="width:18px;height:18px;border-radius:3px;background:#f0c040;cursor:pointer;border:2px solid transparent"></div>
@@ -559,6 +610,7 @@ canvas.bpcanvas{display:block;margin:3px 0;border:1px solid var(--border);max-he
       <div class="note-color-swatch" data-color="#33cccc" title="Todo"       style="width:18px;height:18px;border-radius:3px;background:#33cccc;cursor:pointer;border:2px solid transparent"></div>
       <div class="note-color-swatch" data-color="#888899" title="Dead"       style="width:18px;height:18px;border-radius:3px;background:#888899;cursor:pointer;border:2px solid transparent"></div>
     </div>
+    <label id="noteAreaRow" style="display:none;align-items:center;gap:6px;font-size:0.78em;color:var(--text-dim);cursor:pointer"><input type="checkbox" id="noteAreaChk"><span id="noteAreaTxt"></span></label>
     <div style="display:flex;gap:6px;justify-content:flex-end">
       <button id="btnNoteDelete" class="small danger">Delete</button>
       <button id="btnNoteCancel" class="small">Cancel</button>
@@ -2117,7 +2169,7 @@ FP_REGISTRY.push(function(libs) {
     67: ip => { const v = ip.toss.pop(); tcolor = '#' + v.toString(16).padStart(6, '0'); }, // C color
     87: ip => { twidth = Math.max(1, ip.toss.pop()); },                  // W pen width
     78: ip => { ty = ip.toss.pop(); tx = ip.toss.pop(); statusUpdate(); }, // N teleport
-    68: ip => { const el = document.getElementById('turtPanel'); if (el) { if (ip.toss.pop() !== 0) el.classList.add('open'); else el.classList.remove('open'); } }, // D show/hide
+    68: ip => { const v = ip.toss.pop(); const el = document.getElementById('turtPanel'); if (el) { if (v !== 0) el.classList.add('open'); else el.classList.remove('open'); } }, // D show/hide (always pops)
     69: ip => { ip.toss.push(tpen ? 1 : 0); },                          // E query pen
     65: ip => { ip.toss.push(((th % 360) + 360) % 360 | 0); },         // A query angle
     81: ip => { ip.toss.push(tx | 0); ip.toss.push(ty | 0); },         // Q query pos
@@ -2270,6 +2322,85 @@ class InstructionExecutor{
     if(d>=2){const y=ip.toss.pop(),x=ip.toss.pop();return{x,y,z:0};}
     return{x:ip.toss.pop(),y:0,z:0};
   }
+
+  // ── i  Input File ───────────────────────────────────────────
+  // Pops 0"gnirts" name, flags, Va (relative to the storage offset).
+  // Reads the file through I.fileIO and writes it into Funge-Space at Va.
+  //   flags bit 0 set   binary: every byte is one cell on a single row, so
+  //                     line ends and form feeds are stored as cells.
+  //   flags bit 0 clear text: like loading a source file. Spaces and tabs are
+  //                     transparent (never written), CR/LF/CRLF start a new
+  //                     row, and in 3D a form feed starts the next layer.
+  // Pushes Vb (size of the inserted region) then Va, so the result feeds a
+  // matching o. No backend, or a file that can't be read: act like r.
+  _fileIn(ip){
+    const I=this.I,t=ip.toss,dims=I.dims,S=I.space;
+    const name=popStr(ip),flags=t.pop(),v=this._popCoords(ip);
+    const data=I.fileIO?I.fileIO.read(name):null;
+    if(!data){this._reflect(ip);return}
+    const ax=v.x+ip.sx,ay=v.y+ip.sy,az=v.z+ip.sz,neg=I.allowNeg,n=data.length;
+    const put=(x,y,z,c)=>{if(neg||(x>=0&&y>=0&&z>=0))S.set(x,y,z,c)};
+    let w=0,h=0,d=0;
+    if(flags&1){
+      for(let i=0;i<n;i++)put(ax+i,ay,az,data[i]);
+      w=n;h=1;d=1;
+    }else{
+      let x=0,y=0,z=0;
+      for(let i=0;i<n;i++){
+        const c=data[i];
+        if(c===10||c===13){
+          if(c===13&&data[i+1]===10)i++;
+          if(x>w)w=x;y++;x=0;
+        }else if(c===12){
+          if(dims>=3){
+            if(x>w)w=x;
+            const rows=y+(x>0?1:0);if(rows>h)h=rows;
+            z++;x=0;y=0;
+          }
+        }else{
+          if(c!==32&&c!==9)put(ax+x,ay+y,az+z,c);
+          x++;
+        }
+      }
+      if(x>w)w=x;
+      const rows=y+(x>0?1:0);if(rows>h)h=rows;
+      d=rows>0?z+1:z;
+    }
+    if(dims>=3){t.push(w);t.push(h);t.push(d);t.push(v.x);t.push(v.y);t.push(v.z)}
+    else if(dims>=2){t.push(w);t.push(h);t.push(v.x);t.push(v.y)}
+    else{t.push(w);t.push(v.x)}
+  }
+
+  // ── o  Output File ──────────────────────────────────────────
+  // Pops 0"gnirts" name, flags, Va (least point, relative to the storage
+  // offset), Vb (size). Writes the rectangle Va..Va+Vb to the file through
+  // I.fileIO. Rows end in LF, 3D layers are separated by a form feed. Cells are
+  // written as their low 8 bits.
+  //   flags bit 0 set   linear text: spaces before each line end and the line
+  //                     ends / form feeds at the end of the file are dropped.
+  //   flags bit 0 clear the whole rectangle is written, every row to full width.
+  // No backend, a region too large to write, or a failed write: act like r.
+  _fileOut(ip){
+    const I=this.I,t=ip.toss,dims=I.dims,S=I.space;
+    const name=popStr(ip),flags=t.pop(),va=this._popCoords(ip),vb=this._popCoords(ip);
+    if(!I.fileIO){this._reflect(ip);return}
+    const w=Math.max(0,vb.x),h=dims>=2?Math.max(0,vb.y):1,d=dims>=3?Math.max(0,vb.z):1;
+    const ax=va.x+ip.sx,ay=va.y+ip.sy,az=va.z+ip.sz,lin=flags&1;
+    if((w+1)*h*d+d>(1<<26)){this._reflect(ip);return}  // 64 MiB cap
+    const buf=new Uint8Array(w*h*d?(w+1)*h*d+d:0);let n=0;
+    for(let z=0;z<d;z++){
+      if(z>0)buf[n++]=12;
+      for(let y=0;y<h;y++){
+        const start=n;
+        for(let x=0;x<w;x++)buf[n++]=S.get(ax+x,ay+y,az+z)&255;
+        if(lin)while(n>start&&buf[n-1]===32)n--;
+        buf[n++]=10;
+      }
+    }
+    if(lin)while(n>0&&(buf[n-1]===10||buf[n-1]===12))n--;
+    if(!I.fileIO.write(name,buf.slice(0,n)))this._reflect(ip);
+  }
+
   get space(){return this.I.space;}
   get output(){return this.I.output;}
   set output(v){this.I.output=v;}
@@ -2441,7 +2572,7 @@ class InstructionExecutor{
         // sys[0] = topmost item (flags). Build top-to-bottom.
         const sys=[];
         const vec=(x,y,z)=>{if(d>=3)sys.push(z);if(d>=2)sys.push(y);sys.push(x);};
-        sys.push(1);             // [0]  flags: only t (concurrent) is implemented
+        sys.push(I.fileIO?7:1);  // [0]  flags: t always; i and o (bits 1, 2) when a file backend is attached
         sys.push(4);             // [1]  bytes per cell
         sys.push(0x54524636);    // [2]  handprint "TRF6"
         sys.push(1);             // [3]  version
@@ -2492,8 +2623,11 @@ class InstructionExecutor{
       // and restore the previous handler in fpCache (or null if stack empties).
       // Reflect if the fingerprint is not found.
       case 41:{const n=t.pop();let id=0;for(let i=0;i<n;i++)id=(id*256+t.pop())|0;const lib=this.libs.get(id);if(!lib){this._reflect(ip);break}for(let c=65;c<=90;c++){const s=ip.fp.get(c);if(s&&s.length&&lib[c]){s.pop();ip.fpCache[c-65]=s.length?s[s.length-1]:null;}}}break;
-      // = shell execute, i file input, o file output — not implemented
-      case 61:case 105:case 111:this._reflect(ip);break;
+      // i file input, o file output — backed by I.fileIO (no backend: reflect).
+      case 105:this._fileIn(ip);break;
+      case 111:this._fileOut(ip);break;
+      // = shell execute — not implemented
+      case 61:this._reflect(ip);break;
       case 32:break;
       default:this._reflect(ip);break;
     }
@@ -2527,6 +2661,13 @@ class InstructionExecutor{
    onHalt(rc)        called when execution ends (rc = exit code)
    onOut(s)          called whenever output is emitted
    onBreak(ip, bp)   called when a breakpoint pauses execution
+
+   FILE BACKEND  (set by the host)
+   ───────────────────────────────
+   fileIO            {read(name)->Uint8Array|null, write(name,bytes)->bool}
+                     Used by i and o. Both calls are synchronous. read returns
+                     null if the file can't be opened; write returns false if
+                     it can't be written. With fileIO=null, i and o reflect.
 
    step() STRUCTURE
    ─────────────────
@@ -2562,6 +2703,7 @@ class Interpreter{
     this.traceGlobal=false;this.breakpoints=[];
     this.exec=new InstructionExecutor(this);
     this.onHalt=null;this.onOut=null;this.onBreak=null;
+    this.fileIO=null;       // backend for i/o: {read(name)->Uint8Array|null, write(name,Uint8Array)->bool}; null = i/o reflect
     this.heat=true;         // record heatmap visits and p/g flashes (IDE overlays; headless/threaded runs set false)
     this.heatmap=new Map(); // cellKey → Map(ipId → visitCount)
     this.pgFlash=[];        // [{x,y,z,type:'p'|'g',ttl}]
@@ -3421,8 +3563,74 @@ let findMatches=[],findIdx=0,findChar=null;
 let vx=0,vy=0,vz=0,cursorX=null,cursorY=null,cursorZ=null;
 let selSet=new Set(),blueprints=[];
 let _clipboard = null; // temporary copy/paste slot, not shown in blueprint panel
-let annotations = new Map(); // "x,y,z" → {note, color}
+let annotations = new Map(); // "x,y,z" → {note, color, area?}. area = the chunk the note covers (see NOTE AREAS)
 let _gridFocused = false; // true when canvas has captured keyboard focus
+
+/* ═══ NOTE AREAS ═══════════════════════════════════════════
+   A note can cover a chunk of cells instead of one. The chunk is kept as disjoint rectangles in the XY
+   plane of each z layer: area=[[x,y,z,w,h],...]. The note stays keyed at one "anchor" cell (that cell
+   carries the corner marker); the grid outlines the outer edge of the whole chunk in the note's colour,
+   and hovering any cell of the chunk shows the note. area is saved with the note in .tf126 and autosave;
+   a note without it is a single-cell note exactly as before. */
+const NOTE_MAX_RECTS=4000;      // a selection more scattered than this is not outlined
+// Cell keys "x,y,z" → rectangles. Each z layer is cut into row runs; a run that repeats the same x span on
+// the next row grows the rectangle above it, so a plain box selection comes out as one rectangle.
+function noteAreaFromKeys(keys){
+  const layers=new Map();
+  for(const k of keys){
+    const p=k.split(','),x=+p[0],y=+p[1],z=+p[2];
+    let L=layers.get(z);if(!L)layers.set(z,L=new Map());
+    let R=L.get(y);if(!R)L.set(y,R=[]);R.push(x);
+  }
+  const out=[];
+  for(const[z,L] of [...layers].sort((a,b)=>a[0]-b[0])){
+    const open=new Map();   // "x0,x1" → the rectangle still growing downward
+    for(const y of [...L.keys()].sort((a,b)=>a-b)){
+      const xs=L.get(y).sort((a,b)=>a-b);
+      for(let i=0;i<xs.length;){
+        let j=i;while(j+1<xs.length&&xs[j+1]<=xs[j]+1)j++;
+        const rk=xs[i]+','+xs[j],r=open.get(rk);
+        if(r&&r[1]+r[4]===y)r[4]++;
+        else{const n=[xs[i],y,z,xs[j]-xs[i]+1,1];open.set(rk,n);out.push(n);}
+        i=j+1;
+      }
+    }
+  }
+  return out;
+}
+function noteAreaCount(area){let n=0;for(const r of area)n+=r[3]*r[4];return n;}
+function noteAreaHas(area,x,y,z){
+  for(const r of area)if(r[2]===z&&x>=r[0]&&x<r[0]+r[3]&&y>=r[1]&&y<r[1]+r[4])return true;
+  return false;
+}
+// The note that applies to a cell: one keyed at the cell itself, else the smallest area note covering it.
+// → {key, a} (key = the note's anchor cell) or null
+function noteAt(x,y,z){
+  const key=`${x},${y},${z}`,own=annotations.get(key);
+  if(own)return{key,a:own};
+  let best=null;
+  for(const[k,a] of annotations){
+    if(!a.area||!noteAreaHas(a.area,x,y,z))continue;
+    const n=noteAreaCount(a.area);
+    if(!best||n<best.n)best={key:k,a,n};
+  }
+  return best&&{key:best.key,a:best.a};
+}
+// A note from saved JSON ({x,y,z,note,color,area?}). Files from before areas, or with a bad area, give a single-cell note.
+function noteFromJSON(a){
+  const n={note:a.note||'',color:a.color||'#44cc88'};
+  if(Array.isArray(a.area)){
+    const rs=[];
+    for(const q of a.area){
+      if(rs.length>=NOTE_MAX_RECTS)break;
+      if(!Array.isArray(q)||q.length<5)continue;
+      const r=q.slice(0,5).map(Number);
+      if(r.every(Number.isInteger)&&r[3]>=1&&r[4]>=1)rs.push(r);
+    }
+    if(rs.length)n.area=rs;
+  }
+  return n;
+}
 
 /* ═══════════════════════════════════════════════════════════
    PROGRAM TABS
@@ -3552,15 +3760,17 @@ let showHotpath=false;
 let hotpathIpColor=false;
 let showPgFlash=true;
 let _hoverCell=null;          // {x, y, z} funge cell currently under the mouse, or null
-// Note-tooltip hover delay (annotated cells show their note only after 2 seconds of hover):
-let _hoverKey=null;           // "x,y,z" of the annotated cell whose 2s delay is running, or null
-let _noteReady=false;         // true once the 2s delay for _hoverKey has elapsed
+// Note-tooltip hover delay (annotated cells show their note only after this long on the note):
+const NOTE_HOVER_MS=700;
+const NOTE_EDGE_PX=2,NOTE_EDGE_ALPHA=0.55;   // outline of a note's chunk: thickness, and how faint (the corner marker is solid)
+let _hoverKey=null;           // anchor "x,y,z" of the note whose delay is running (area notes: any cell of the chunk), or null
+let _noteReady=false;         // true once the delay for _hoverKey has elapsed
 let _noteTimer=null;          // setTimeout id for that delay; its callback re-runs _updateCellTip so a
                               // motionless mouse still gets the note (mousemove alone never fires then)
 let _mouseClient={x:0,y:0};   // last mouse clientX/Y, so the timer can update the tooltip without an event
 let fungeDims=3; // 1=Unefunge, 2=Befunge, 3=Trefunge
 let negSpace=false; // allow negative funge-space coordinates in editor
-const panels={bp:{open:true,width:200},ascii:{open:false,width:270},ref:{open:false,width:250},opts:{open:false,width:230}};
+const panels={bp:{open:true,width:200},ascii:{open:false,width:270},ref:{open:false,width:250},files:{open:false,width:270},opts:{open:false,width:230}};
 let cellSize=20,uiScale=1.15;
 let pointerLock = false; // whether pointer lock cursor mode is enabled
 let currentThemeKey='ocean';
@@ -3661,7 +3871,7 @@ function makeResizable(panelId){
   document.addEventListener('mousemove',e=>{if(!resizing)return;panels[panelId].width=Math.max(150,Math.min(600,startW+(startX-e.clientX)));document.getElementById('panel-'+panelId).style.width=panels[panelId].width+'px';if(panelId==='bp')renderBPs();resizeCanvas();});
   document.addEventListener('mouseup',()=>{resizing=false;});
 }
-['bp','ascii','ref','opts'].forEach(makeResizable);
+['bp','ascii','ref','files','opts'].forEach(makeResizable);
 
 
 // ── Shared state object for cross-module access ──────────────
@@ -3953,6 +4163,25 @@ function drawGrid(){
   ctx.fillStyle=TC.rulerMaj;
   ctx.textAlign='center'; ctx.fillText(_axisH, rW/2+2, 12);   // e.g. "X" above horizontal ruler
   ctx.textAlign='right';  ctx.fillText(_axisV, rW-3, rH/2+4); // e.g. "Y" left of vertical ruler
+  // Area notes: per frame, the cells of each chunk that fall inside the window (plus a one-cell margin, so the
+  // outline knows a chunk carries on past the edge). The size is bounded by the window, not by the chunk.
+  const areaNotes=[];
+  if(annotations.size){
+    const p0=viewCoords(-1,-1),p1=viewCoords(cols,rows);
+    const lo=[Math.min(p0.x,p1.x),Math.min(p0.y,p1.y),Math.min(p0.z,p1.z)],hi=[Math.max(p0.x,p1.x),Math.max(p0.y,p1.y),Math.max(p0.z,p1.z)];
+    for(const a of annotations.values()){
+      if(!a.area)continue;
+      let set=null;
+      for(const[rx,ry,rz,rw,rh] of a.area){
+        if(rz<lo[2]||rz>hi[2])continue;
+        const x0=Math.max(rx,lo[0]),x1=Math.min(rx+rw-1,hi[0]),y0=Math.max(ry,lo[1]),y1=Math.min(ry+rh-1,hi[1]);
+        if(x0>x1||y0>y1)continue;
+        if(!set)set=new Set();
+        for(let yy=y0;yy<=y1;yy++)for(let xx=x0;xx<=x1;xx++)set.add(`${xx},${yy},${rz}`);
+      }
+      if(set)areaNotes.push({set,color:a.color});
+    }
+  }
   ctx.font=`${cellFs}px monospace`;ctx.textAlign='center';
   for(let r=0;r<rows;r++){
     for(let c=0;c<cols;c++){
@@ -3987,6 +4216,27 @@ function drawGrid(){
         ctx.strokeStyle='rgba(255,180,0,1)';ctx.lineWidth=2;ctx.strokeRect(px+sx+1,py+sy+1,CELL-2,CELL-2);ctx.lineWidth=1;
       }
     }
+  }
+  // ── Note areas: a light outline round the outer edge of each chunk ──
+  // Drawn after the cells, centred on the grid lines, as one path per note so crossings don't double up.
+  if(areaNotes.length){
+    ctx.save();
+    ctx.globalAlpha=NOTE_EDGE_ALPHA;ctx.lineWidth=NOTE_EDGE_PX;ctx.lineCap='square';
+    for(const an of areaNotes){
+      ctx.strokeStyle=an.color;ctx.beginPath();
+      for(let r=0;r<rows;r++)for(let c=0;c<cols;c++){
+        const p=viewCoords(c,r);
+        if(!an.set.has(`${p.x},${p.y},${p.z}`))continue;
+        const inSet=(dc,dr)=>{const q=viewCoords(c+dc,r+dr);return an.set.has(`${q.x},${q.y},${q.z}`);};
+        const px=rW+c*CELL,py=rH+r*CELL;
+        if(!inSet(0,-1)){ctx.moveTo(px,py);ctx.lineTo(px+CELL,py);}
+        if(!inSet(0,1)){ctx.moveTo(px,py+CELL);ctx.lineTo(px+CELL,py+CELL);}
+        if(!inSet(-1,0)){ctx.moveTo(px,py);ctx.lineTo(px,py+CELL);}
+        if(!inSet(1,0)){ctx.moveTo(px+CELL,py);ctx.lineTo(px+CELL,py+CELL);}
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
   }
   // ── Hotpath heatmap overlay ───────────────────────────────
   if(showHotpath&&appMode==='run'&&interp&&interp.heatmap.size){
@@ -4153,22 +4403,23 @@ function _schedulePointerRedraw(){
   requestAnimationFrame(()=>{_plRedrawQueued=false;if(document.pointerLockElement===canvas)drawGrid();});
 }
 
-// Tooltip for non-printing characters + annotation notes (after 2s of hover) + flow ghost hover tracking
+// Tooltip for non-printing characters + annotation notes (after NOTE_HOVER_MS of hover) + flow ghost hover tracking
 const _tt=document.getElementById('celltooltip');
 function _resetNoteHover(){clearTimeout(_noteTimer);_noteTimer=null;_hoverKey=null;_noteReady=false;}
 // Recomputes the tooltip for whichever cell is under _mouseClient. Called from mousemove AND from the 2s
 // note timer; the timer is what lets a motionless mouse get the note, since mousemove stops firing.
+// A note covering a chunk answers for every cell of it, and moving around inside the chunk keeps its tooltip up.
 function _updateCellTip(){
   const{cx,cy,cz}=canvasCell({clientX:_mouseClient.x,clientY:_mouseClient.y});
   if(cx==null){_tt.style.display='none';_resetNoteHover();return;}
   const S=appMode==='run'&&interp?interp.space:editSpace;
   const c=S.get(cx,cy,cz);
   const key=`${cx},${cy},${cz}`;
-  const annot=annotations.get(key);
-  // Restart the 2s clock whenever the hovered cell changes or its note has gone away
-  if(key!==_hoverKey||!annot){
+  const hit=noteAt(cx,cy,cz),annot=hit&&hit.a,nkey=hit&&hit.key;
+  // Restart the clock whenever the hovered note changes or its note has gone away
+  if(nkey!==_hoverKey||!annot){
     _resetNoteHover();
-    if(annot){_hoverKey=key;_noteTimer=setTimeout(()=>{_noteTimer=null;_noteReady=true;_updateCellTip();},2000);}
+    if(annot){_hoverKey=nkey;_noteTimer=setTimeout(()=>{_noteTimer=null;_noteReady=true;_updateCellTip();},NOTE_HOVER_MS);}
   }
   if(annot&&_noteReady){
     // Notes are free text (often multi-line): keep newlines, wrap at a max width. The #celltooltip
@@ -4331,7 +4582,7 @@ function drawPointerCrosshair(){
 function ensureInterp(){
   if(interp&&!interp.halted)return interp;
   if(!runReset&&interp){interp.ips=[new IP()];interp.deadIps=[];interp.tick=0;interp.halted=false;interp.output='';interp.exec=new InstructionExecutor(interp);}
-  else{interp=new Interpreter();interp.dims=fungeDims;interp.allowNeg=negSpace;interp.traceGlobal=traceGlobal;interp.breakpoints=breakpoints.filter(bp=>bp.enabled).map(bp=>({...bp}));interp.onBreak=(ip,bp)=>{stopInterval();execMode='idle';refresh();};interp.space=editSpace.clone();interp.init();interp.inputBuf=document.getElementById('inline').value;}
+  else{interp=new Interpreter();interp.dims=fungeDims;interp.allowNeg=negSpace;interp.fileIO=typeof FileStore!=='undefined'?FileStore.io:null;interp.traceGlobal=traceGlobal;interp.breakpoints=breakpoints.filter(bp=>bp.enabled).map(bp=>({...bp}));interp.onBreak=(ip,bp)=>{stopInterval();execMode='idle';refresh();};interp.space=editSpace.clone();interp.init();interp.inputBuf=document.getElementById('inline').value;}
   interp.onOut=null;
   _lastOutputLen=0;
   interp.onHalt=()=>{stopInterval();execMode='idle';refresh();};
@@ -4377,7 +4628,7 @@ function doRun(){
 function doReset(){stopInterval();interp=null;execMode='idle';appMode='edit';tabs[activeTabIdx].interp=null;tabs[activeTabIdx].execMode='idle';tabs[activeTabIdx].appMode='edit';refresh();}
 
 function loadFileText(text){
-  try{if(text.trimStart().startsWith('{')){const obj=JSON.parse(text);if(obj.format==='trefunge98'&&Array.isArray(obj.cells)){undoableReplace(()=>{editSpace.data.clear();editSpace._b=null;obj.cells.forEach(({x,y,z,v})=>editSpace.set(x??0,y??0,z??0,v));});annotations=new Map();if(obj.annotations)obj.annotations.forEach(a=>annotations.set(`${a.x},${a.y},${a.z}`,{note:a.note||'',color:a.color||'#44cc88'}));cursorX=null;selSet=new Set();refresh();return;}}}catch(e){}
+  try{if(text.trimStart().startsWith('{')){const obj=JSON.parse(text);if(obj.format==='trefunge98'&&Array.isArray(obj.cells)){undoableReplace(()=>{editSpace.data.clear();editSpace._b=null;obj.cells.forEach(({x,y,z,v})=>editSpace.set(x??0,y??0,z??0,v));});annotations=new Map();if(obj.annotations)obj.annotations.forEach(a=>annotations.set(`${a.x},${a.y},${a.z}`,noteFromJSON(a)));cursorX=null;selSet=new Set();refresh();return;}}}catch(e){}
   undoableLoad(text,fungeDims);cursorX=null;selSet=new Set();refresh();
 }
 
@@ -5021,9 +5272,27 @@ const NOTE_COLORS=[
   {hex:'#888899',label:'Dead'},
 ];
 
+// A note can cover a chunk of cells (see NOTE AREAS in app-state.js). With the cursor cell inside a multi-cell
+// selection, the editor offers to cover the whole selection. Opened on a cell that is covered by an area note
+// (and has no note of its own), it edits that note, and offers to keep or drop its outline.
+let _noteRects=null;   // the area the checkbox in the open editor stands for, or null
 function openNoteEditor(x,y,z){
-  const key=`${x},${y},${z}`;
-  const existing=annotations.get(key)||{note:'',color:'#f0c040'};
+  let key=`${x},${y},${z}`;
+  let found=annotations.get(key);
+  const row=document.getElementById('noteAreaRow'),chk=document.getElementById('noteAreaChk'),txt=document.getElementById('noteAreaTxt');
+  _noteRects=null;chk.disabled=false;chk.checked=true;row.style.display='none';
+  if(selSet.size>1&&selSet.has(key)){
+    const rs=noteAreaFromKeys(selSet);
+    row.style.display='flex';
+    if(rs.length<=NOTE_MAX_RECTS){_noteRects=rs;txt.textContent=`Cover the selection (${selSet.size} cells) and outline it`;}
+    else{chk.disabled=true;chk.checked=false;txt.textContent='Selection is too scattered to outline';}
+  }else{
+    if(!found){const f=noteAt(x,y,z);if(f){key=f.key;found=f.a;}}
+    if(found&&found.area){_noteRects=found.area;row.style.display='flex';txt.textContent=`Keep the outlined area (${noteAreaCount(found.area)} cells)`;}
+  }
+  const existing=found||{note:'',color:'#f0c040'};
+  const setTitle=()=>{document.getElementById('noteTitle').textContent=(_noteRects&&chk.checked)?'Area Note':'Cell Note';};
+  chk.onchange=setTitle;setTitle();
   const modal=document.getElementById('noteModal');
   modal.dataset.key=key;
   document.getElementById('noteTA').value=existing.note;
@@ -5040,7 +5309,9 @@ document.getElementById('btnNoteSave').onclick=()=>{
   const note=document.getElementById('noteTA').value.trim();
   const active=document.querySelector('.note-color-swatch.active');
   const color=active?active.dataset.color:'#f0c040';
-  if(note)annotations.set(key,{note,color});
+  const entry={note,color};
+  if(_noteRects&&document.getElementById('noteAreaChk').checked)entry.area=_noteRects;
+  if(note)annotations.set(key,entry);
   else annotations.delete(key);
   document.getElementById('noteModal').classList.remove('open');
   refresh();
@@ -5266,6 +5537,328 @@ document.getElementById('btnTurtClear').onclick=()=>{
 }
 
 /* ═══════════════════════════════════════════════════════════
+   FILE STORE  (virtual files for the i and o instructions)
+   ═══════════════════════════════════════════════════════════
+   A web page can't read or write files on the disk by itself, so i and o
+   work on a small store of files that lives in the page:
+
+     FileStore.io           the {read, write} backend given to interp.fileIO
+     FileStore.put/get/remove/clear/list   the store itself
+     references             [{path,url,auto}] the page tries to fetch at startup
+     restore dialog         files kept from the last visit that aren't loaded now
+
+   Files are kept in memory and, when the browser allows it, in IndexedDB so a
+   reload doesn't lose them. It behaves the same however the page was opened
+   and fails quietly:
+     - no IndexedDB (private window, storage blocked): memory only, said so in
+       the panel.
+     - opened from file://: browsers refuse fetch() of other local files, so
+       references show "not loaded". Add folder / Add files / drop still work.
+
+   Nothing here goes into .tf126 saves. File contents, reference urls and
+   folder names stay in this browser, so sharing a save can't leak them.
+
+   Paths are relative, use "/" and are case-sensitive. ".." and drive letters
+   are refused, so a program can only name files inside the store.
+   ═══════════════════════════════════════════════════════════ */
+const FileStore=(()=>{
+  const MAX_TOTAL=64*1024*1024;        // bytes the store will hold
+  const DB_NAME='trefunge98-files';
+  const files=new Map();               // path -> Uint8Array (what programs see)
+  let refs=[];                         // [{path,url,auto,status,msg}]
+  let saved=new Map();                 // path -> Uint8Array: kept from an earlier visit, not loaded now
+  let total=0,db=null,dbMode='opening',dbMsg='',note='';
+  const listeners=new Set();
+  const fire=()=>{for(const f of listeners){try{f();}catch(e){}}};
+
+  // ── paths ───────────────────────────────────────────────
+  // Returns the cleaned relative path, or null if it isn't allowed.
+  function norm(name){
+    if(typeof name!=='string')return null;
+    const parts=[];
+    for(const seg of name.replace(/\\/g,'/').split('/')){
+      if(seg===''||seg==='.')continue;
+      if(seg==='..')return null;
+      parts.push(seg);
+    }
+    if(!parts.length||/^[A-Za-z]:$/.test(parts[0]))return null;
+    const p=parts.join('/');
+    return p.length>512||/[\u0000-\u001f]/.test(p)?null:p;
+  }
+
+  // ── the store ───────────────────────────────────────────
+  // put() takes ownership of `bytes` (a Uint8Array). Returns false if the path
+  // isn't allowed or the store would pass MAX_TOTAL.
+  function put(path,bytes,persist=true){
+    const p=norm(path);if(!p)return false;
+    const old=files.get(p),nt=total-(old?old.length:0)+bytes.length;
+    if(nt>MAX_TOTAL)return false;
+    files.set(p,bytes);total=nt;
+    if(persist)dbRun('files','readwrite',s=>s.put({path:p,bytes,t:Date.now()}));
+    fire();return true;
+  }
+  function get(path){const p=norm(path);return p?files.get(p)||null:null;}
+  function remove(path){
+    const p=norm(path),old=p&&files.get(p);if(!old)return false;
+    files.delete(p);total-=old.length;
+    dbRun('files','readwrite',s=>s.delete(p));fire();return true;
+  }
+  function clear(){
+    files.clear();total=0;saved.clear();
+    dbRun('files','readwrite',s=>s.clear());fire();
+  }
+  const list=()=>[...files.entries()].map(([path,b])=>({path,size:b.length})).sort((a,b)=>a.path<b.path?-1:a.path>b.path?1:0);
+
+  // The backend for interp.fileIO.
+  const io={
+    read:name=>get(name),
+    write:(name,bytes)=>put(name,bytes),
+  };
+
+  // ── persistence (IndexedDB, optional) ───────────────────
+  function openDB(){
+    return new Promise((res,rej)=>{
+      let r;try{r=indexedDB.open(DB_NAME,1);}catch(e){return rej(e);}
+      r.onupgradeneeded=()=>{const d=r.result;d.createObjectStore('files',{keyPath:'path'});d.createObjectStore('refs',{keyPath:'path'});};
+      r.onsuccess=()=>res(r.result);
+      r.onerror=()=>rej(r.error||new Error('indexedDB error'));
+      r.onblocked=()=>rej(new Error('indexedDB blocked'));
+    });
+  }
+  // Runs fn(objectStore) in a transaction; resolves to the request's result.
+  // With no database it does nothing. Any failure switches to memory only.
+  function dbRun(store,mode,fn){
+    if(!db)return Promise.resolve(undefined);
+    return new Promise((res,rej)=>{
+      let t,out;
+      try{t=db.transaction(store,mode);out=fn(t.objectStore(store));}catch(e){return rej(e);}
+      t.oncomplete=()=>res(out&&out.result);
+      t.onabort=t.onerror=()=>rej(t.error||new Error('transaction failed'));
+    }).catch(memoryOnly);
+  }
+  function memoryOnly(e){
+    if(dbMode==='memory')return;
+    dbMode='memory';db=null;
+    dbMsg='this browser is not keeping files ('+(e&&e.name||e)+'); they last until the page closes';
+    fire();
+  }
+
+  // ── references ──────────────────────────────────────────
+  // A reference is a name the program uses plus a url to fetch it from.
+  async function fetchRef(r){
+    r.status='loading';r.msg='';fire();
+    try{
+      const u=new URL(r.url,location.href);
+      if(u.protocol==='file:')throw new Error(location.protocol==='file:'?'the browser blocks fetching local files from a page opened as a file (use Add folder)':'file: urls can\'t be fetched');
+      if(!/^https?:$/.test(u.protocol))throw new Error('only http(s) urls');
+      const ctl=new AbortController(),tm=setTimeout(()=>ctl.abort(),8000);
+      let resp;try{resp=await fetch(u.href,{signal:ctl.signal,cache:'no-cache'});}finally{clearTimeout(tm);}
+      if(!resp.ok)throw new Error('HTTP '+resp.status);
+      if(!put(r.path,new Uint8Array(await resp.arrayBuffer())))throw new Error('too large or bad name');
+      r.status='ok';
+    }catch(e){
+      r.status='failed';
+      r.msg=String(e&&e.message||e);
+    }
+    fire();
+  }
+  function addRef(path,url,auto=true){
+    const p=norm(path);url=(url||'').trim();if(!p||!url)return false;
+    let r=refs.find(x=>x.path===p);
+    if(!r){r={path:p,url,auto,status:'idle',msg:''};refs.push(r);}else{r.url=url;r.auto=auto;r.status='idle';r.msg='';}
+    dbRun('refs','readwrite',s=>s.put({path:p,url,auto}));
+    fire();if(auto)fetchRef(r);return true;
+  }
+  function removeRef(path){
+    refs=refs.filter(x=>x.path!==path);
+    dbRun('refs','readwrite',s=>s.delete(path));fire();
+  }
+  function setAuto(path,auto){
+    const r=refs.find(x=>x.path===path);if(!r)return;
+    r.auto=auto;dbRun('refs','readwrite',s=>s.put({path,url:r.url,auto}));fire();
+  }
+
+  // ── restoring the last visit ────────────────────────────
+  const savedSize=()=>{let n=0;for(const b of saved.values())n+=b.length;return n;};
+  function restoreSaved(){
+    for(const [p,b] of saved)put(p,b,false);   // already in the database
+    saved.clear();fire();
+  }
+  function discardSaved(){
+    for(const p of saved.keys())dbRun('files','readwrite',s=>s.delete(p));
+    saved.clear();fire();
+  }
+
+  // ── adding files from the page ──────────────────────────
+  // entries: [{path, file, fromDir}]. Files found inside a folder skip hidden
+  // names (.git, .env, …) and node_modules; files named one by one never do.
+  async function addEntries(entries){
+    let ok=0,skipped=0,failed=0;
+    for(const e of entries){
+      if(e.fromDir&&e.path.split('/').some(s=>s[0]==='.'||s==='node_modules')){skipped++;continue;}
+      try{put(e.path,new Uint8Array(await e.file.arrayBuffer()))?ok++:failed++;}catch(_){failed++;}
+    }
+    note='added '+ok+(skipped?', skipped '+skipped+' hidden':'')+(failed?', '+failed+' failed (name or size limit)':'');
+    fire();return note;
+  }
+  // From <input type=file webkitdirectory>: drop the picked folder's own name.
+  const entriesFromDirInput=fl=>[...fl].map(f=>{
+    const rel=f.webkitRelativePath||f.name,i=rel.indexOf('/');
+    return{path:i<0?rel:rel.slice(i+1),file:f,fromDir:true};
+  });
+  const entriesFromFileInput=fl=>[...fl].map(f=>({path:f.name,file:f,fromDir:false}));
+  // From a drop: walk dropped folders. One dropped folder acts like Add folder
+  // (its name is dropped); several items keep their folder names.
+  async function entriesFromDrop(dt){
+    const items=[...(dt.items||[])].map(i=>i.webkitGetAsEntry&&i.webkitGetAsEntry()).filter(Boolean);
+    if(!items.length)return entriesFromFileInput(dt.files||[]);
+    const out=[];
+    const readAll=r=>new Promise(res=>{const acc=[];const go=()=>r.readEntries(b=>{if(!b.length)res(acc);else{acc.push(...b);go();}},()=>res(acc));go();});
+    const fileOf=en=>new Promise((res,rej)=>en.file(res,rej)).catch(()=>null);
+    const walkDir=async(dir,prefix)=>{
+      for(const c of await readAll(dir.createReader())){
+        if(c.isFile){const f=await fileOf(c);if(f)out.push({path:prefix+c.name,file:f,fromDir:true});}
+        else if(c.isDirectory)await walkDir(c,prefix+c.name+'/');
+      }
+    };
+    const single=items.length===1&&items[0].isDirectory;
+    for(const en of items){
+      if(en.isFile){const f=await fileOf(en);if(f)out.push({path:en.name,file:f,fromDir:false});}
+      else if(en.isDirectory)await walkDir(en,single?'':en.name+'/');
+    }
+    return out;
+  }
+
+  // ── startup ─────────────────────────────────────────────
+  // Opens the database, loads references, tries the auto-load ones, then
+  // tells the UI if files from the last visit are left over to restore.
+  async function init(){
+    try{
+      if(typeof indexedDB==='undefined'||!indexedDB)throw new Error('no IndexedDB');
+      db=await openDB();dbMode='saved';
+      const f=await dbRun('files','readonly',s=>s.getAll()),r=await dbRun('refs','readonly',s=>s.getAll());
+      for(const x of f||[])if(x&&norm(x.path)===x.path&&x.bytes instanceof Uint8Array)saved.set(x.path,x.bytes);
+      refs=(r||[]).filter(x=>x&&norm(x.path)===x.path&&typeof x.url==='string').map(x=>({path:x.path,url:x.url,auto:!!x.auto,status:'idle',msg:''}));
+    }catch(e){memoryOnly(e);}
+    fire();
+    await Promise.all(refs.filter(r=>r.auto).map(fetchRef));
+    for(const p of [...saved.keys()])if(files.has(p))saved.delete(p);   // a reference just supplied it
+    fire();
+    if(saved.size&&FileStore.onAskRestore)FileStore.onAskRestore();
+  }
+
+  return{io,norm,put,get,remove,clear,list,init,
+    addRef,removeRef,setAuto,fetchRef,restoreSaved,discardSaved,
+    addEntries,entriesFromDirInput,entriesFromFileInput,entriesFromDrop,
+    get refs(){return refs;},get saved(){return saved;},get savedSize(){return savedSize();},
+    get total(){return total;},get count(){return files.size;},get dbMode(){return dbMode;},get dbMsg(){return dbMsg;},get note(){return note;},
+    get MAX_TOTAL(){return MAX_TOTAL;},
+    onChange:f=>listeners.add(f),onAskRestore:null};
+})();
+
+/* ═══════════════════════════════════════════════════════════
+   FILES PANEL  (right sidebar, id "files")
+   ═══════════════════════════════════════════════════════════ */
+(function filesPanel(){
+  const $=id=>document.getElementById(id);
+  if(!$('fsList'))return;   // markup missing: the store still works for i/o
+  const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e;};
+  const btn=(label,title,fn,cls)=>{const b=el('button','small'+(cls?' '+cls:''),label);b.title=title;b.onclick=fn;return b;};
+  const fmt=n=>n<1024?n+' B':n<1048576?(n/1024).toFixed(1)+' KB':(n/1048576).toFixed(1)+' MB';
+
+  function download(path){
+    const b=FileStore.get(path);if(!b)return;
+    const a=el('a');a.href=URL.createObjectURL(new Blob([b]));a.download=path.split('/').pop();
+    document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+  }
+
+  function render(){
+    // status line
+    const mode=FileStore.dbMode;
+    $('fsStatus').textContent=FileStore.count+' file'+(FileStore.count===1?'':'s')+', '+fmt(FileStore.total)+' of '+fmt(FileStore.MAX_TOTAL)+' · '+
+      (mode==='saved'?'kept in this browser':mode==='memory'?'memory only: '+FileStore.dbMsg:'opening storage…')+(FileStore.note?' · '+FileStore.note:'');
+    // files left from the last visit
+    const bn=$('fsBanner');bn.textContent='';
+    if(FileStore.saved.size){
+      const row=el('div','fs-banner');
+      row.appendChild(el('span',null,FileStore.saved.size+' saved file'+(FileStore.saved.size===1?'':'s')+' ('+fmt(FileStore.savedSize)+') from your last visit not loaded '));
+      row.appendChild(btn('Restore','Load them into the store',()=>FileStore.restoreSaved()));
+      row.appendChild(btn('Discard','Delete them from this browser',()=>FileStore.discardSaved(),'danger'));
+      bn.appendChild(row);
+    }
+    // files
+    const ls=$('fsList');ls.textContent='';
+    const items=FileStore.list();
+    if(!items.length)ls.appendChild(el('div','opt-note','No files yet. Programs can write one with o.'));
+    for(const f of items){
+      const row=el('div','fs-row');
+      const nm=el('span','fs-name',f.path);nm.title=f.path;
+      row.append(nm,el('span','fs-size',fmt(f.size)),
+        btn('⬇','Download this file',()=>download(f.path)),
+        btn('✕','Remove from the store',()=>FileStore.remove(f.path)));
+      ls.appendChild(row);
+    }
+    // references
+    const rs=$('fsRefs');rs.textContent='';
+    for(const r of FileStore.refs){
+      const row=el('div','fs-row');
+      const cb=el('input');cb.type='checkbox';cb.checked=r.auto;cb.title='Fetch at startup';cb.onchange=()=>FileStore.setAuto(r.path,cb.checked);
+      const nm=el('span','fs-name',r.path+' ← '+r.url);nm.title=r.path+' ← '+r.url+(r.msg?'\n'+r.msg:'');
+      const st=el('span','fs-ref-'+r.status,r.status==='ok'?'✓':r.status==='failed'?'✗':r.status==='loading'?'…':'');
+      if(r.msg)st.title=r.msg;
+      row.append(cb,nm,st,btn('↻','Fetch now',()=>FileStore.fetchRef(r)),btn('✕','Remove reference',()=>FileStore.removeRef(r.path)));
+      rs.appendChild(row);
+      if(r.status==='failed'&&r.msg){rs.appendChild(el('div','opt-note',r.msg));}
+    }
+  }
+  let pending=false;
+  FileStore.onChange(()=>{if(pending)return;pending=true;requestAnimationFrame(()=>{pending=false;render();});});
+
+  // buttons and inputs
+  $('btnFsAdd').onclick=()=>$('fsFileInput').click();
+  $('btnFsFolder').onclick=()=>$('fsDirInput').click();
+  $('btnFsClear').onclick=()=>{if(FileStore.count||FileStore.saved.size){if(confirm('Remove every file from the store, including the copy kept in this browser?'))FileStore.clear();}};
+  $('fsFileInput').onchange=e=>{FileStore.addEntries(FileStore.entriesFromFileInput(e.target.files));e.target.value='';};
+  $('fsDirInput').onchange=e=>{FileStore.addEntries(FileStore.entriesFromDirInput(e.target.files));e.target.value='';};
+  $('btnFsRefAdd').onclick=()=>{
+    const p=$('fsRefPath'),u=$('fsRefUrl');
+    if(FileStore.addRef(p.value,u.value,true)){p.value='';u.value='';}
+    else{p.style.outline='1px solid var(--danger,#d44)';setTimeout(()=>{p.style.outline='';},1200);}
+  };
+  const drop=$('fsDrop');
+  ['dragenter','dragover'].forEach(t=>$('panel-files').addEventListener(t,e=>{e.preventDefault();drop.classList.add('over');}));
+  $('panel-files').addEventListener('dragleave',e=>{if(!e.relatedTarget||!$('panel-files').contains(e.relatedTarget))drop.classList.remove('over');});
+  $('panel-files').addEventListener('drop',async e=>{
+    e.preventDefault();drop.classList.remove('over');
+    const dt=e.dataTransfer;if(!dt)return;
+    FileStore.addEntries(await FileStore.entriesFromDrop(dt));   // read the entries before the event data goes away
+  });
+
+  // the restore dialog
+  FileStore.onAskRestore=()=>{
+    if($('fsModal'))return;
+    const ov=el('div');ov.id='fsModal';
+    const box=el('div','fs-box');
+    box.appendChild(el('div','fs-title','Restore saved files?'));
+    const names=[...FileStore.saved.keys()].sort();
+    box.appendChild(el('div',null,'Your last visit left '+names.length+' file'+(names.length===1?'':'s')+' ('+fmt(FileStore.savedSize)+') in this browser that aren\'t loaded now:'));
+    const ul=el('div','fs-names');ul.textContent=names.slice(0,8).join('\n')+(names.length>8?'\n… and '+(names.length-8)+' more':'');
+    box.appendChild(ul);
+    const close=()=>{ov.remove();document.removeEventListener('keydown',onKey,true);};
+    const onKey=e=>{if(e.key==='Escape'){e.stopPropagation();close();}};
+    document.addEventListener('keydown',onKey,true);
+    const row=el('div','fs-btns');
+    row.append(btn('Restore','Load them into the store',()=>{FileStore.restoreSaved();close();}),
+               btn('Discard','Delete them from this browser',()=>{FileStore.discardSaved();close();},'danger'),
+               btn('Not now','Ask again next time',close));
+    box.appendChild(row);ov.appendChild(box);document.body.appendChild(ov);
+  };
+
+  render();
+  FileStore.init();
+})();
+
+/* ═══════════════════════════════════════════════════════════
    AUTOSAVE  (localStorage)
    Saves: tab code+names+notes+breakpoints+viewport, blueprints,
           theme, options. Skips: runtime interpreter state,
@@ -5351,7 +5944,7 @@ function autosaveRestore(json){
     if(td.cells)td.cells.forEach(({x,y,z,v})=>t.editSpace.set(x,y,z,v));
     t.vx=td.vx??0;t.vy=td.vy??0;t.vz=td.vz??0;
     t.cursorX=td.cursorX??null;t.cursorY=td.cursorY??null;t.cursorZ=td.cursorZ??null;
-    if(td.annotations)td.annotations.forEach(a=>t.annotations.set(`${a.x},${a.y},${a.z??0}`,{note:a.note||'',color:a.color||'#44cc88'}));
+    if(td.annotations)td.annotations.forEach(a=>t.annotations.set(`${a.x},${a.y},${a.z??0}`,noteFromJSON(a)));
     t.breakpoints=td.breakpoints??[];
     t.traceGlobal=td.traceGlobal??false;
     t.inputLine=td.inputLine??'';

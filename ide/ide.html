@@ -134,6 +134,23 @@ canvas.bpcanvas{display:block;margin:3px 0;border:1px solid var(--border);max-he
 .opt-row{display:flex;align-items:center;gap:6px;padding:4px 0;font-size:0.85em}
 .opt-label{color:var(--text);min-width:80px;font-size:0.85em}
 .opt-note{font-size:0.69em;color:var(--text-muted);line-height:1.4em;padding:0 0 6px 0}
+
+/* ── files panel ── */
+.fs-drop{border:1px dashed var(--border);border-radius:var(--btn-radius,3px);padding:8px;margin-bottom:4px;font-size:0.72em;color:var(--text-muted);text-align:center}
+.fs-drop.over{border-color:var(--accent);color:var(--text)}
+.fs-row{display:flex;align-items:center;gap:4px;padding:2px 0;font-size:0.75em;border-bottom:1px solid var(--border)}
+.fs-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text)}
+.fs-size{color:var(--text-muted);font-size:0.9em;white-space:nowrap}
+.fs-ref-ok{color:var(--in-color,#4c4)}
+.fs-ref-failed{color:var(--danger-text,#d55);cursor:help}
+.fs-banner{display:flex;align-items:center;flex-wrap:wrap;gap:4px;font-size:0.72em;color:var(--text);padding:4px 5px;margin-bottom:6px;border:1px solid var(--accent);border-radius:var(--btn-radius,3px)}
+.fs-refadd{display:flex;flex-direction:column;gap:3px;margin-top:4px}
+.fs-refadd input{background:var(--input-bg);border:1px solid var(--border);color:var(--text);font-family:inherit;font-size:0.75em;padding:2px 4px;border-radius:3px;box-sizing:border-box;width:100%}
+#fsModal{position:fixed;left:0;top:0;right:0;bottom:0;background:rgba(0,0,0,0.5);display:flex;align-items:center;justify-content:center;z-index:9500}
+#fsModal .fs-box{background:var(--bg2);color:var(--text);border:1px solid var(--accent);border-radius:4px;padding:12px 14px;max-width:380px;box-shadow:0 4px 20px rgba(0,0,0,0.5);font-size:0.85em;line-height:1.4em}
+#fsModal .fs-title{font-weight:bold;margin-bottom:6px}
+#fsModal .fs-names{font-family:monospace;font-size:0.9em;white-space:pre;overflow:hidden;text-overflow:ellipsis;color:var(--text);margin:6px 0 10px 0;max-height:12em;overflow-y:auto}
+#fsModal .fs-btns{display:flex;gap:6px;justify-content:flex-end}
 .theme-grid{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-bottom:8px}
 .theme-btn{padding:5px 4px;font-size:0.72em;text-align:center;cursor:pointer;
   border:1px solid var(--border);border-radius:var(--btn-radius,3px);
@@ -498,10 +515,44 @@ canvas.bpcanvas{display:block;margin:3px 0;border:1px solid var(--border);max-he
           </div>
         </div>
       </div>
+      <div class="rpanelwrap" id="wrap-files">
+        <div class="rhandle" id="handle-files"></div>
+        <div class="rpanel closed" id="panel-files" style="width:270px">
+          <div class="phdr">📁 Files
+            <span style="display:flex;gap:3px;margin-left:auto">
+              <button class="small" id="btnFsAdd" title="Add files to the store">＋</button>
+              <button class="small" id="btnFsFolder" title="Add a folder: every file in it, skipping hidden files and node_modules">📂</button>
+              <button class="small danger" id="btnFsClear" title="Remove every file from the store">🗑</button>
+              <button class="small" title="Close panel" onclick="togglePanel('files')">✕</button>
+            </span>
+          </div>
+          <input id="fsFileInput" type="file" multiple style="display:none"/>
+          <input id="fsDirInput" type="file" webkitdirectory multiple style="display:none"/>
+          <div id="filescontent">
+            <div class="opt-note" id="fsStatus"></div>
+            <div id="fsBanner"></div>
+            <div id="fsDrop" class="fs-drop">Drop files or a folder here</div>
+            <div class="opt-note">Programs reach these files with the i and o instructions, by relative name.</div>
+            <div id="fsList"></div>
+            <div class="ref-section" style="margin-top:10px">
+              <div class="ref-title">Auto-load references</div>
+              <div id="fsRefs"></div>
+              <div class="fs-refadd">
+                <input type="text" id="fsRefPath" placeholder="name the program uses, e.g. data/in.txt" spellcheck="false">
+                <input type="text" id="fsRefUrl" placeholder="where to fetch it from (url or relative path)" spellcheck="false">
+                <button class="small" id="btnFsRefAdd">Add reference</button>
+              </div>
+              <div class="opt-note" style="margin-top:6px">Ticked references are fetched when the page loads. A browser won't fetch other local files when this page is opened as a file (file:///), so there use Add folder or drop the files; references work when the page is served over http(s).</div>
+            </div>
+            <div class="opt-note">Files, references and folder names stay in this browser. They are never written into .tf126 saves.</div>
+          </div>
+        </div>
+      </div>
       <div id="tabstrip">
         <div class="vtab open" id="tab-bp"    onclick="togglePanel('bp')">   <span>📋 Blueprints</span></div>
         <div class="vtab"      id="tab-ascii" onclick="togglePanel('ascii')"><span>📊 ASCII</span></div>
         <div class="vtab"      id="tab-ref"   onclick="togglePanel('ref')">  <span>📖 Reference</span></div>
+        <div class="vtab"      id="tab-files" onclick="togglePanel('files')"><span>📁 Files</span></div>
         <div class="vtab"      id="tab-opts"  onclick="togglePanel('opts')"> <span>⚙ Options</span></div>
       </div>
     </div>
@@ -547,7 +598,7 @@ canvas.bpcanvas{display:block;margin:3px 0;border:1px solid var(--border);max-he
 
 <div id="noteModal" style="position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:9000;align-items:center;justify-content:center">
   <div style="background:var(--bg1);border:1px solid var(--border);border-radius:var(--btn-radius,3px);padding:14px;width:300px;display:flex;flex-direction:column;gap:8px">
-    <div style="font-size:0.82em;font-weight:bold;color:var(--text-dim)">Cell Note</div>
+    <div id="noteTitle" style="font-size:0.82em;font-weight:bold;color:var(--text-dim)">Cell Note</div>
     <textarea id="noteTA" rows="4" placeholder="Note…" style="background:var(--input-bg);border:1px solid var(--border);color:var(--text);font-family:inherit;font-size:0.82em;padding:4px 6px;border-radius:3px;resize:vertical"></textarea>
     <div style="display:flex;gap:5px;flex-wrap:wrap">
       <div class="note-color-swatch" data-color="#f0c040" title="Note"       style="width:18px;height:18px;border-radius:3px;background:#f0c040;cursor:pointer;border:2px solid transparent"></div>
@@ -559,6 +610,7 @@ canvas.bpcanvas{display:block;margin:3px 0;border:1px solid var(--border);max-he
       <div class="note-color-swatch" data-color="#33cccc" title="Todo"       style="width:18px;height:18px;border-radius:3px;background:#33cccc;cursor:pointer;border:2px solid transparent"></div>
       <div class="note-color-swatch" data-color="#888899" title="Dead"       style="width:18px;height:18px;border-radius:3px;background:#888899;cursor:pointer;border:2px solid transparent"></div>
     </div>
+    <label id="noteAreaRow" style="display:none;align-items:center;gap:6px;font-size:0.78em;color:var(--text-dim);cursor:pointer"><input type="checkbox" id="noteAreaChk"><span id="noteAreaTxt"></span></label>
     <div style="display:flex;gap:6px;justify-content:flex-end">
       <button id="btnNoteDelete" class="small danger">Delete</button>
       <button id="btnNoteCancel" class="small">Cancel</button>
