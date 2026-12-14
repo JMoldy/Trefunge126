@@ -1,7 +1,7 @@
 function ensureInterp(){
   if(interp&&!interp.halted)return interp;
   if(!runReset&&interp){interp.ips=[new IP()];interp.deadIps=[];interp.tick=0;interp.halted=false;interp.output='';interp.exec=new InstructionExecutor(interp);}
-  else{interp=new Interpreter();interp.dims=fungeDims;interp.allowNeg=negSpace;interp.traceGlobal=traceGlobal;interp.breakpoints=breakpoints.filter(bp=>bp.enabled).map(bp=>({...bp}));interp.onBreak=(ip,bp)=>{stopInterval();execMode='idle';refresh();};interp.space=editSpace.clone();interp.init();interp.inputBuf=document.getElementById('inline').value;}
+  else{interp=new Interpreter();interp.dims=fungeDims;interp.allowNeg=negSpace;interp.fileIO=typeof FileStore!=='undefined'?FileStore.io:null;interp.traceGlobal=traceGlobal;interp.breakpoints=breakpoints.filter(bp=>bp.enabled).map(bp=>({...bp}));interp.onBreak=(ip,bp)=>{stopInterval();execMode='idle';refresh();};interp.space=editSpace.clone();interp.init();interp.inputBuf=document.getElementById('inline').value;}
   interp.onOut=null;
   _lastOutputLen=0;
   interp.onHalt=()=>{stopInterval();execMode='idle';refresh();};
@@ -47,7 +47,7 @@ function doRun(){
 function doReset(){stopInterval();interp=null;execMode='idle';appMode='edit';tabs[activeTabIdx].interp=null;tabs[activeTabIdx].execMode='idle';tabs[activeTabIdx].appMode='edit';refresh();}
 
 function loadFileText(text){
-  try{if(text.trimStart().startsWith('{')){const obj=JSON.parse(text);if(obj.format==='trefunge98'&&Array.isArray(obj.cells)){undoableReplace(()=>{editSpace.data.clear();editSpace._b=null;obj.cells.forEach(({x,y,z,v})=>editSpace.set(x??0,y??0,z??0,v));});annotations=new Map();if(obj.annotations)obj.annotations.forEach(a=>annotations.set(`${a.x},${a.y},${a.z}`,{note:a.note||'',color:a.color||'#44cc88'}));cursorX=null;selSet=new Set();refresh();return;}}}catch(e){}
+  try{if(text.trimStart().startsWith('{')){const obj=JSON.parse(text);if(obj.format==='trefunge98'&&Array.isArray(obj.cells)){undoableReplace(()=>{editSpace.data.clear();editSpace._b=null;obj.cells.forEach(({x,y,z,v})=>editSpace.set(x??0,y??0,z??0,v));});annotations=new Map();if(obj.annotations)obj.annotations.forEach(a=>annotations.set(`${a.x},${a.y},${a.z}`,noteFromJSON(a)));cursorX=null;selSet=new Set();refresh();return;}}}catch(e){}
   undoableLoad(text,fungeDims);cursorX=null;selSet=new Set();refresh();
 }
 
@@ -691,9 +691,27 @@ const NOTE_COLORS=[
   {hex:'#888899',label:'Dead'},
 ];
 
+// A note can cover a chunk of cells (see NOTE AREAS in app-state.js). With the cursor cell inside a multi-cell
+// selection, the editor offers to cover the whole selection. Opened on a cell that is covered by an area note
+// (and has no note of its own), it edits that note, and offers to keep or drop its outline.
+let _noteRects=null;   // the area the checkbox in the open editor stands for, or null
 function openNoteEditor(x,y,z){
-  const key=`${x},${y},${z}`;
-  const existing=annotations.get(key)||{note:'',color:'#f0c040'};
+  let key=`${x},${y},${z}`;
+  let found=annotations.get(key);
+  const row=document.getElementById('noteAreaRow'),chk=document.getElementById('noteAreaChk'),txt=document.getElementById('noteAreaTxt');
+  _noteRects=null;chk.disabled=false;chk.checked=true;row.style.display='none';
+  if(selSet.size>1&&selSet.has(key)){
+    const rs=noteAreaFromKeys(selSet);
+    row.style.display='flex';
+    if(rs.length<=NOTE_MAX_RECTS){_noteRects=rs;txt.textContent=`Cover the selection (${selSet.size} cells) and outline it`;}
+    else{chk.disabled=true;chk.checked=false;txt.textContent='Selection is too scattered to outline';}
+  }else{
+    if(!found){const f=noteAt(x,y,z);if(f){key=f.key;found=f.a;}}
+    if(found&&found.area){_noteRects=found.area;row.style.display='flex';txt.textContent=`Keep the outlined area (${noteAreaCount(found.area)} cells)`;}
+  }
+  const existing=found||{note:'',color:'#f0c040'};
+  const setTitle=()=>{document.getElementById('noteTitle').textContent=(_noteRects&&chk.checked)?'Area Note':'Cell Note';};
+  chk.onchange=setTitle;setTitle();
   const modal=document.getElementById('noteModal');
   modal.dataset.key=key;
   document.getElementById('noteTA').value=existing.note;
@@ -710,7 +728,9 @@ document.getElementById('btnNoteSave').onclick=()=>{
   const note=document.getElementById('noteTA').value.trim();
   const active=document.querySelector('.note-color-swatch.active');
   const color=active?active.dataset.color:'#f0c040';
-  if(note)annotations.set(key,{note,color});
+  const entry={note,color};
+  if(_noteRects&&document.getElementById('noteAreaChk').checked)entry.area=_noteRects;
+  if(note)annotations.set(key,entry);
   else annotations.delete(key);
   document.getElementById('noteModal').classList.remove('open');
   refresh();

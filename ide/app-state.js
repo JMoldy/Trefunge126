@@ -197,8 +197,74 @@ let findMatches=[],findIdx=0,findChar=null;
 let vx=0,vy=0,vz=0,cursorX=null,cursorY=null,cursorZ=null;
 let selSet=new Set(),blueprints=[];
 let _clipboard = null; // temporary copy/paste slot, not shown in blueprint panel
-let annotations = new Map(); // "x,y,z" → {note, color}
+let annotations = new Map(); // "x,y,z" → {note, color, area?}. area = the chunk the note covers (see NOTE AREAS)
 let _gridFocused = false; // true when canvas has captured keyboard focus
+
+/* ═══ NOTE AREAS ═══════════════════════════════════════════
+   A note can cover a chunk of cells instead of one. The chunk is kept as disjoint rectangles in the XY
+   plane of each z layer: area=[[x,y,z,w,h],...]. The note stays keyed at one "anchor" cell (that cell
+   carries the corner marker); the grid outlines the outer edge of the whole chunk in the note's colour,
+   and hovering any cell of the chunk shows the note. area is saved with the note in .tf126 and autosave;
+   a note without it is a single-cell note exactly as before. */
+const NOTE_MAX_RECTS=4000;      // a selection more scattered than this is not outlined
+// Cell keys "x,y,z" → rectangles. Each z layer is cut into row runs; a run that repeats the same x span on
+// the next row grows the rectangle above it, so a plain box selection comes out as one rectangle.
+function noteAreaFromKeys(keys){
+  const layers=new Map();
+  for(const k of keys){
+    const p=k.split(','),x=+p[0],y=+p[1],z=+p[2];
+    let L=layers.get(z);if(!L)layers.set(z,L=new Map());
+    let R=L.get(y);if(!R)L.set(y,R=[]);R.push(x);
+  }
+  const out=[];
+  for(const[z,L] of [...layers].sort((a,b)=>a[0]-b[0])){
+    const open=new Map();   // "x0,x1" → the rectangle still growing downward
+    for(const y of [...L.keys()].sort((a,b)=>a-b)){
+      const xs=L.get(y).sort((a,b)=>a-b);
+      for(let i=0;i<xs.length;){
+        let j=i;while(j+1<xs.length&&xs[j+1]<=xs[j]+1)j++;
+        const rk=xs[i]+','+xs[j],r=open.get(rk);
+        if(r&&r[1]+r[4]===y)r[4]++;
+        else{const n=[xs[i],y,z,xs[j]-xs[i]+1,1];open.set(rk,n);out.push(n);}
+        i=j+1;
+      }
+    }
+  }
+  return out;
+}
+function noteAreaCount(area){let n=0;for(const r of area)n+=r[3]*r[4];return n;}
+function noteAreaHas(area,x,y,z){
+  for(const r of area)if(r[2]===z&&x>=r[0]&&x<r[0]+r[3]&&y>=r[1]&&y<r[1]+r[4])return true;
+  return false;
+}
+// The note that applies to a cell: one keyed at the cell itself, else the smallest area note covering it.
+// → {key, a} (key = the note's anchor cell) or null
+function noteAt(x,y,z){
+  const key=`${x},${y},${z}`,own=annotations.get(key);
+  if(own)return{key,a:own};
+  let best=null;
+  for(const[k,a] of annotations){
+    if(!a.area||!noteAreaHas(a.area,x,y,z))continue;
+    const n=noteAreaCount(a.area);
+    if(!best||n<best.n)best={key:k,a,n};
+  }
+  return best&&{key:best.key,a:best.a};
+}
+// A note from saved JSON ({x,y,z,note,color,area?}). Files from before areas, or with a bad area, give a single-cell note.
+function noteFromJSON(a){
+  const n={note:a.note||'',color:a.color||'#44cc88'};
+  if(Array.isArray(a.area)){
+    const rs=[];
+    for(const q of a.area){
+      if(rs.length>=NOTE_MAX_RECTS)break;
+      if(!Array.isArray(q)||q.length<5)continue;
+      const r=q.slice(0,5).map(Number);
+      if(r.every(Number.isInteger)&&r[3]>=1&&r[4]>=1)rs.push(r);
+    }
+    if(rs.length)n.area=rs;
+  }
+  return n;
+}
 
 /* ═══════════════════════════════════════════════════════════
    PROGRAM TABS
@@ -328,15 +394,17 @@ let showHotpath=false;
 let hotpathIpColor=false;
 let showPgFlash=true;
 let _hoverCell=null;          // {x, y, z} funge cell currently under the mouse, or null
-// Note-tooltip hover delay (annotated cells show their note only after 2 seconds of hover):
-let _hoverKey=null;           // "x,y,z" of the annotated cell whose 2s delay is running, or null
-let _noteReady=false;         // true once the 2s delay for _hoverKey has elapsed
+// Note-tooltip hover delay (annotated cells show their note only after this long on the note):
+const NOTE_HOVER_MS=700;
+const NOTE_EDGE_PX=2,NOTE_EDGE_ALPHA=0.55;   // outline of a note's chunk: thickness, and how faint (the corner marker is solid)
+let _hoverKey=null;           // anchor "x,y,z" of the note whose delay is running (area notes: any cell of the chunk), or null
+let _noteReady=false;         // true once the delay for _hoverKey has elapsed
 let _noteTimer=null;          // setTimeout id for that delay; its callback re-runs _updateCellTip so a
                               // motionless mouse still gets the note (mousemove alone never fires then)
 let _mouseClient={x:0,y:0};   // last mouse clientX/Y, so the timer can update the tooltip without an event
 let fungeDims=3; // 1=Unefunge, 2=Befunge, 3=Trefunge
 let negSpace=false; // allow negative funge-space coordinates in editor
-const panels={bp:{open:true,width:200},ascii:{open:false,width:270},ref:{open:false,width:250},opts:{open:false,width:230}};
+const panels={bp:{open:true,width:200},ascii:{open:false,width:270},ref:{open:false,width:250},files:{open:false,width:270},opts:{open:false,width:230}};
 let cellSize=20,uiScale=1.15;
 let pointerLock = false; // whether pointer lock cursor mode is enabled
 let currentThemeKey='ocean';
@@ -437,7 +505,7 @@ function makeResizable(panelId){
   document.addEventListener('mousemove',e=>{if(!resizing)return;panels[panelId].width=Math.max(150,Math.min(600,startW+(startX-e.clientX)));document.getElementById('panel-'+panelId).style.width=panels[panelId].width+'px';if(panelId==='bp')renderBPs();resizeCanvas();});
   document.addEventListener('mouseup',()=>{resizing=false;});
 }
-['bp','ascii','ref','opts'].forEach(makeResizable);
+['bp','ascii','ref','files','opts'].forEach(makeResizable);
 
 
 // ── Shared state object for cross-module access ──────────────

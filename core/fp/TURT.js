@@ -48,7 +48,7 @@ FP_REGISTRY.push(function(libs) {
     67: ip => { const v = ip.toss.pop(); tcolor = '#' + v.toString(16).padStart(6, '0'); }, // C color
     87: ip => { twidth = Math.max(1, ip.toss.pop()); },                  // W pen width
     78: ip => { ty = ip.toss.pop(); tx = ip.toss.pop(); statusUpdate(); }, // N teleport
-    68: ip => { const el = document.getElementById('turtPanel'); if (el) { if (ip.toss.pop() !== 0) el.classList.add('open'); else el.classList.remove('open'); } }, // D show/hide
+    68: ip => { const v = ip.toss.pop(); const el = document.getElementById('turtPanel'); if (el) { if (v !== 0) el.classList.add('open'); else el.classList.remove('open'); } }, // D show/hide (always pops)
     69: ip => { ip.toss.push(tpen ? 1 : 0); },                          // E query pen
     65: ip => { ip.toss.push(((th % 360) + 360) % 360 | 0); },         // A query angle
     81: ip => { ip.toss.push(tx | 0); ip.toss.push(ty | 0); },         // Q query pos

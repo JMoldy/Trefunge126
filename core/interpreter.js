@@ -141,6 +141,85 @@ class InstructionExecutor{
     if(d>=2){const y=ip.toss.pop(),x=ip.toss.pop();return{x,y,z:0};}
     return{x:ip.toss.pop(),y:0,z:0};
   }
+
+  // ── i  Input File ───────────────────────────────────────────
+  // Pops 0"gnirts" name, flags, Va (relative to the storage offset).
+  // Reads the file through I.fileIO and writes it into Funge-Space at Va.
+  //   flags bit 0 set   binary: every byte is one cell on a single row, so
+  //                     line ends and form feeds are stored as cells.
+  //   flags bit 0 clear text: like loading a source file. Spaces and tabs are
+  //                     transparent (never written), CR/LF/CRLF start a new
+  //                     row, and in 3D a form feed starts the next layer.
+  // Pushes Vb (size of the inserted region) then Va, so the result feeds a
+  // matching o. No backend, or a file that can't be read: act like r.
+  _fileIn(ip){
+    const I=this.I,t=ip.toss,dims=I.dims,S=I.space;
+    const name=popStr(ip),flags=t.pop(),v=this._popCoords(ip);
+    const data=I.fileIO?I.fileIO.read(name):null;
+    if(!data){this._reflect(ip);return}
+    const ax=v.x+ip.sx,ay=v.y+ip.sy,az=v.z+ip.sz,neg=I.allowNeg,n=data.length;
+    const put=(x,y,z,c)=>{if(neg||(x>=0&&y>=0&&z>=0))S.set(x,y,z,c)};
+    let w=0,h=0,d=0;
+    if(flags&1){
+      for(let i=0;i<n;i++)put(ax+i,ay,az,data[i]);
+      w=n;h=1;d=1;
+    }else{
+      let x=0,y=0,z=0;
+      for(let i=0;i<n;i++){
+        const c=data[i];
+        if(c===10||c===13){
+          if(c===13&&data[i+1]===10)i++;
+          if(x>w)w=x;y++;x=0;
+        }else if(c===12){
+          if(dims>=3){
+            if(x>w)w=x;
+            const rows=y+(x>0?1:0);if(rows>h)h=rows;
+            z++;x=0;y=0;
+          }
+        }else{
+          if(c!==32&&c!==9)put(ax+x,ay+y,az+z,c);
+          x++;
+        }
+      }
+      if(x>w)w=x;
+      const rows=y+(x>0?1:0);if(rows>h)h=rows;
+      d=rows>0?z+1:z;
+    }
+    if(dims>=3){t.push(w);t.push(h);t.push(d);t.push(v.x);t.push(v.y);t.push(v.z)}
+    else if(dims>=2){t.push(w);t.push(h);t.push(v.x);t.push(v.y)}
+    else{t.push(w);t.push(v.x)}
+  }
+
+  // ── o  Output File ──────────────────────────────────────────
+  // Pops 0"gnirts" name, flags, Va (least point, relative to the storage
+  // offset), Vb (size). Writes the rectangle Va..Va+Vb to the file through
+  // I.fileIO. Rows end in LF, 3D layers are separated by a form feed. Cells are
+  // written as their low 8 bits.
+  //   flags bit 0 set   linear text: spaces before each line end and the line
+  //                     ends / form feeds at the end of the file are dropped.
+  //   flags bit 0 clear the whole rectangle is written, every row to full width.
+  // No backend, a region too large to write, or a failed write: act like r.
+  _fileOut(ip){
+    const I=this.I,t=ip.toss,dims=I.dims,S=I.space;
+    const name=popStr(ip),flags=t.pop(),va=this._popCoords(ip),vb=this._popCoords(ip);
+    if(!I.fileIO){this._reflect(ip);return}
+    const w=Math.max(0,vb.x),h=dims>=2?Math.max(0,vb.y):1,d=dims>=3?Math.max(0,vb.z):1;
+    const ax=va.x+ip.sx,ay=va.y+ip.sy,az=va.z+ip.sz,lin=flags&1;
+    if((w+1)*h*d+d>(1<<26)){this._reflect(ip);return}  // 64 MiB cap
+    const buf=new Uint8Array(w*h*d?(w+1)*h*d+d:0);let n=0;
+    for(let z=0;z<d;z++){
+      if(z>0)buf[n++]=12;
+      for(let y=0;y<h;y++){
+        const start=n;
+        for(let x=0;x<w;x++)buf[n++]=S.get(ax+x,ay+y,az+z)&255;
+        if(lin)while(n>start&&buf[n-1]===32)n--;
+        buf[n++]=10;
+      }
+    }
+    if(lin)while(n>0&&(buf[n-1]===10||buf[n-1]===12))n--;
+    if(!I.fileIO.write(name,buf.slice(0,n)))this._reflect(ip);
+  }
+
   get space(){return this.I.space;}
   get output(){return this.I.output;}
   set output(v){this.I.output=v;}
@@ -312,7 +391,7 @@ class InstructionExecutor{
         // sys[0] = topmost item (flags). Build top-to-bottom.
         const sys=[];
         const vec=(x,y,z)=>{if(d>=3)sys.push(z);if(d>=2)sys.push(y);sys.push(x);};
-        sys.push(1);             // [0]  flags: only t (concurrent) is implemented
+        sys.push(I.fileIO?7:1);  // [0]  flags: t always; i and o (bits 1, 2) when a file backend is attached
         sys.push(4);             // [1]  bytes per cell
         sys.push(0x54524636);    // [2]  handprint "TRF6"
         sys.push(1);             // [3]  version
@@ -363,8 +442,11 @@ class InstructionExecutor{
       // and restore the previous handler in fpCache (or null if stack empties).
       // Reflect if the fingerprint is not found.
       case 41:{const n=t.pop();let id=0;for(let i=0;i<n;i++)id=(id*256+t.pop())|0;const lib=this.libs.get(id);if(!lib){this._reflect(ip);break}for(let c=65;c<=90;c++){const s=ip.fp.get(c);if(s&&s.length&&lib[c]){s.pop();ip.fpCache[c-65]=s.length?s[s.length-1]:null;}}}break;
-      // = shell execute, i file input, o file output — not implemented
-      case 61:case 105:case 111:this._reflect(ip);break;
+      // i file input, o file output — backed by I.fileIO (no backend: reflect).
+      case 105:this._fileIn(ip);break;
+      case 111:this._fileOut(ip);break;
+      // = shell execute — not implemented
+      case 61:this._reflect(ip);break;
       case 32:break;
       default:this._reflect(ip);break;
     }
@@ -398,6 +480,13 @@ class InstructionExecutor{
    onHalt(rc)        called when execution ends (rc = exit code)
    onOut(s)          called whenever output is emitted
    onBreak(ip, bp)   called when a breakpoint pauses execution
+
+   FILE BACKEND  (set by the host)
+   ───────────────────────────────
+   fileIO            {read(name)->Uint8Array|null, write(name,bytes)->bool}
+                     Used by i and o. Both calls are synchronous. read returns
+                     null if the file can't be opened; write returns false if
+                     it can't be written. With fileIO=null, i and o reflect.
 
    step() STRUCTURE
    ─────────────────
@@ -433,6 +522,7 @@ class Interpreter{
     this.traceGlobal=false;this.breakpoints=[];
     this.exec=new InstructionExecutor(this);
     this.onHalt=null;this.onOut=null;this.onBreak=null;
+    this.fileIO=null;       // backend for i/o: {read(name)->Uint8Array|null, write(name,Uint8Array)->bool}; null = i/o reflect
     this.heat=true;         // record heatmap visits and p/g flashes (IDE overlays; headless/threaded runs set false)
     this.heatmap=new Map(); // cellKey → Map(ipId → visitCount)
     this.pgFlash=[];        // [{x,y,z,type:'p'|'g',ttl}]

@@ -10,7 +10,8 @@
 #   7. ide/grid.js           — canvas rendering, mouse/keyboard input
 #   8. ide/ui.js             — toolbar, panels, options
 #   9. ide/traceviewer.js    — trace log panel
-#  10. ide/autosave.js      — localStorage autosave
+#  10. ide/filestore.js    — virtual files for i/o (Files panel)
+#  11. ide/autosave.js      — localStorage autosave and startup
 #
 # Runs from anywhere; the template is ide/ide.html and the output is ide_bundle.html at the top
 # of the project. node/ is never bundled: it is for running under Node only.
@@ -22,7 +23,7 @@ fp_files = Dir.glob(File.join(ROOT, 'core', 'fp', '*.js')).sort
 js = (
   %w[core/funge-space.js core/fingerprints.js].map { |f| File.join(ROOT, f) } +
   fp_files +
-  %w[core/interpreter.js ide/themes.js ide/app-state.js ide/grid.js ide/ui.js ide/traceviewer.js ide/autosave.js].map { |f| File.join(ROOT, f) }
+  %w[core/interpreter.js ide/themes.js ide/app-state.js ide/grid.js ide/ui.js ide/traceviewer.js ide/filestore.js ide/autosave.js].map { |f| File.join(ROOT, f) }
 ).map { |f| File.read(f) }.join("\n")
 
 File.write(File.join(ROOT, 'ide_bundle.html'),

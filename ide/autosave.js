@@ -84,7 +84,7 @@ function autosaveRestore(json){
     if(td.cells)td.cells.forEach(({x,y,z,v})=>t.editSpace.set(x,y,z,v));
     t.vx=td.vx??0;t.vy=td.vy??0;t.vz=td.vz??0;
     t.cursorX=td.cursorX??null;t.cursorY=td.cursorY??null;t.cursorZ=td.cursorZ??null;
-    if(td.annotations)td.annotations.forEach(a=>t.annotations.set(`${a.x},${a.y},${a.z??0}`,{note:a.note||'',color:a.color||'#44cc88'}));
+    if(td.annotations)td.annotations.forEach(a=>t.annotations.set(`${a.x},${a.y},${a.z??0}`,noteFromJSON(a)));
     t.breakpoints=td.breakpoints??[];
     t.traceGlobal=td.traceGlobal??false;
     t.inputLine=td.inputLine??'';
