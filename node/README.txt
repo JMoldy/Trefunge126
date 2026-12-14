@@ -14,8 +14,8 @@ folder, so i and o find files next to the program.
 
 Useful options (all of them: node node\funge.js --help):
 
-    --dims 2          Funge dimensions (default: 2, or 3 if the source has a form feed)
-    --neg             negative coordinates on (default: on if a save has negative cells)
+    --dims 2          Funge dimensions (default: what a .tf126 was saved with, else 2, or 3 if the source has a form feed)
+    --neg             negative coordinates on (default: what a .tf126 was saved with, else on if it has negative cells)
     --cores auto      use all the cores (identical results, only speed changes)
     --stats           print ticks and time when the program ends
     --max-ticks N     stop after N ticks

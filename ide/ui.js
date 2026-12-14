@@ -46,8 +46,15 @@ function doRun(){
 }
 function doReset(){stopInterval();interp=null;execMode='idle';appMode='edit';tabs[activeTabIdx].interp=null;tabs[activeTabIdx].execMode='idle';tabs[activeTabIdx].appMode='edit';refresh();}
 
+// A .tf126 records the options it was saved under (dimensions, negative coordinates); opening one puts them back.
+// Saves from before this have none and leave the current settings alone.
+function applySaveOptions(o){
+  if(!o||typeof o!=='object')return;
+  if(typeof o.negSpace==='boolean'){negSpace=o.negSpace;document.getElementById('chkNegSpace').checked=negSpace;}
+  if(o.dims===1||o.dims===2||o.dims===3)setDims(o.dims);
+}
 function loadFileText(text){
-  try{if(text.trimStart().startsWith('{')){const obj=JSON.parse(text);if(obj.format==='trefunge98'&&Array.isArray(obj.cells)){undoableReplace(()=>{editSpace.data.clear();editSpace._b=null;obj.cells.forEach(({x,y,z,v})=>editSpace.set(x??0,y??0,z??0,v));});annotations=new Map();if(obj.annotations)obj.annotations.forEach(a=>annotations.set(`${a.x},${a.y},${a.z}`,noteFromJSON(a)));cursorX=null;selSet=new Set();refresh();return;}}}catch(e){}
+  try{if(text.trimStart().startsWith('{')){const obj=JSON.parse(text);if(obj.format==='trefunge98'&&Array.isArray(obj.cells)){applySaveOptions(obj.options);undoableReplace(()=>{editSpace.data.clear();editSpace._b=null;obj.cells.forEach(({x,y,z,v})=>editSpace.set(x??0,y??0,z??0,v));});annotations=new Map();if(obj.annotations)obj.annotations.forEach(a=>annotations.set(`${a.x},${a.y},${a.z}`,noteFromJSON(a)));cursorX=null;selSet=new Set();refresh();return;}}}catch(e){}
   undoableLoad(text,fungeDims);cursorX=null;selSet=new Set();refresh();
 }
 
@@ -502,15 +509,16 @@ document.getElementById('speedInput').onblur=e=>{const v=Math.max(1,Math.min(999
 document.getElementById('btnAuto').onclick=()=>{autoDir=!autoDir;autoDirStringPaused=false;autoDirSkipNext=false;renderWriteDirs();canvas.focus();};
 document.getElementById('btnLoad').onclick=()=>document.getElementById('fileInput').click();
 document.getElementById('fileInput').onchange=e=>{const file=e.target.files[0];if(!file)return;const r=new FileReader();r.onload=ev=>{const bytes=new Uint8Array(ev.target.result);let s=null;
-  // Our JSON saves are UTF-8 (notes can hold any text). Programs are raw bytes (one byte = one cell), so those are read byte-per-char.
+  // Our saves (.tf126, JSON text inside; older .json saves still load, they are just not listed in the file picker) are UTF-8 (notes can hold any text).
+  // Programs are raw bytes (one byte = one cell), so those are read byte-per-char.
   try{const u=new TextDecoder('utf-8',{fatal:true}).decode(bytes);if(u.trimStart().startsWith('{')){const o=JSON.parse(u);if(o&&o.format==='trefunge98')s=u;}}catch(err){}
   if(s===null){s='';for(const b of bytes)s+=String.fromCharCode(b);}
-  loadFileText(s);tabs[activeTabIdx].name=file.name.replace(/\.(b98|json|txt)$/i,'');_markExported();renderTabBar();};r.readAsArrayBuffer(file);e.target.value='';};
+  loadFileText(s);tabs[activeTabIdx].name=file.name.replace(/\.(b98|tf126|json|txt)$/i,'');_markExported();renderTabBar();};r.readAsArrayBuffer(file);e.target.value='';};
 document.getElementById('btnClear').onclick=()=>{document.getElementById('btnClear').style.display='none';document.getElementById('clearconfirm').style.display='flex';};
 document.getElementById('btnClearYes').onclick=()=>{undoableClear();cursorX=null;selSet=new Set();document.getElementById('btnClear').style.display='';document.getElementById('clearconfirm').style.display='none';refresh();};
 document.getElementById('btnClearNo').onclick=()=>{document.getElementById('btnClear').style.display='';document.getElementById('clearconfirm').style.display='none';};
 document.getElementById('btnExportB98').onclick=()=>{const base=tabs[activeTabIdx].name.replace(/\.b98$/i,'').replace(/[\\/:*?"<>|]/g,'_');const fn=prompt('Save as:',base+'.b98');if(fn){downloadText(editSpace.exportB98(),fn);_markExported();}};
-document.getElementById('btnExportJSON').onclick=()=>{const base=tabs[activeTabIdx].name.replace(/\.json$/i,'').replace(/[\\/:*?"<>|]/g,'_');const fn=prompt('Save as:',base+'.json');if(fn){const obj=JSON.parse(editSpace.exportJSON());obj.annotations=[...annotations.entries()].map(([k,v])=>{const[x,y,z]=k.split(',').map(Number);return{x,y,z,...v};});downloadText(JSON.stringify(obj,null,2),fn);_markExported();}};
+document.getElementById('btnExportJSON').onclick=()=>{const base=tabs[activeTabIdx].name.replace(/\.(tf126|json)$/i,'').replace(/[\\/:*?"<>|]/g,'_');const fn=prompt('Save as:',base+'.tf126');if(fn){const obj=JSON.parse(editSpace.exportJSON());obj.options={dims:fungeDims,negSpace};obj.annotations=[...annotations.entries()].map(([k,v])=>{const[x,y,z]=k.split(',').map(Number);return{x,y,z,...v};});downloadText(JSON.stringify(obj,null,2),fn);_markExported();}};
 document.getElementById('btnZm').onclick=()=>{stepSlice(-1);refresh();};
 document.getElementById('btnZp').onclick=()=>{stepSlice(1);refresh();};
 document.getElementById('btnX10m').onclick=()=>{scrollView(-10,0);refresh();};
