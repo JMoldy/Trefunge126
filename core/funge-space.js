@@ -334,6 +334,7 @@ class IP{
     c.dx=-this.dx;c.dy=-this.dy;c.dz=-this.dz; // reversed delta
     c.toss=this.toss.clone();
     c.soss=this.soss.map(s=>s.clone());
+    c.toss._ip=c;c.soss.forEach(s=>{s._ip=c;});  // stacks point at their IP, for the MODE hooks in Stack.push/pop
     c.sx=this.sx;c.sy=this.sy;c.sz=this.sz;
     // Deep-copy fingerprint stacks so child can load/unload independently
     this.fp.forEach((stk,k)=>c.fp.set(k,[...stk]));

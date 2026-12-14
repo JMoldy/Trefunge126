@@ -2,7 +2,10 @@
    Per-IP execution mode flags.
 
    H  toggle hovermode   — directional instructions modify delta relatively
-                           instead of setting it absolutely
+                           instead of setting it absolutely: > < ^ v h l add to
+                           the delta, and _ | m add whatever the instruction they
+                           pick would (the instructions themselves check
+                           ip._hovermode, in interpreter.js; H only flips it)
    I  toggle invertmode  — values pushed to stack go to bottom instead of top
    Q  toggle queuemode   — values popped from stack come from bottom instead of top
    S  toggle switchmode  — paired instructions ([/], {/}, (/) overwrite themselves
