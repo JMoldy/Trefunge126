@@ -396,7 +396,7 @@ async function saveFile(data,fn,what,mime){
   }
   downloadData(await data,fn,mime);return true;
 }
-(function(){   // Options panel: Saving
+(function(){   // Files panel: Saving
   const chk=document.getElementById('chkAskSave'),gzc=document.getElementById('chkGzSave'),note=document.getElementById('saveNote'),row=document.getElementById('saveDirRow'),nm=document.getElementById('saveDirName');
   if(!chk)return;
   const show=()=>{
