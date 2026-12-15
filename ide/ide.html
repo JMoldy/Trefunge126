@@ -473,6 +473,19 @@ canvas.bpcanvas{display:block;margin:3px 0;border:1px solid var(--border);max-he
             <div class="opt-note">A branch glyph can't be remapped to show its real direction, so in XZ/YZ the <b>| _ m</b> tiles that act along a different axis than the glyph suggests are drawn inverted. XZ: <b>| m</b> (| runs into the screen, m runs up/down). YZ: <b>| _ m</b> (| runs across, _ runs into the screen, m runs up/down). <b>_</b> in XZ still runs across, so it is left alone. Display only.</div>
             </div>
             <div class="ref-section">
+              <div class="ref-title">Saving</div>
+              <label class="opt-row" style="cursor:pointer;gap:8px">
+                <input type="checkbox" id="chkAskSave" style="cursor:pointer;accent-color:var(--accent)"/>
+                <span class="opt-label" style="min-width:unset">Ask where to save .b98 / .tf126</span>
+              </label>
+              <div class="opt-note" id="saveNote"></div>
+              <div id="saveDirRow" style="display:none;align-items:center;gap:4px;padding-bottom:6px">
+                <button id="btnSaveDir" class="small" title="Pick the folder the save dialog starts in">Default folder…</button>
+                <button id="btnSaveDirClear" class="small" title="Forget the default folder">✕</button>
+                <span id="saveDirName" class="opt-note" style="padding:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>
+              </div>
+            </div>
+            <div class="ref-section">
              <div class="ref-title">Input</div>
             <label class="opt-row" style="cursor:pointer;gap:8px">
               <input type="checkbox" id="chkPointerLock" style="cursor:pointer;accent-color:var(--accent)"/>
