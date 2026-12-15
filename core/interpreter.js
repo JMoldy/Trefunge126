@@ -36,6 +36,10 @@
    _popCoords(ip)    pop 1/2/3 stack values as a coordinate,
                      respecting current dims.
    ═══════════════════════════════════════════════════════════ */
+// ( and ) reflect when the name count is more than this. A stray count such as 1326143513 would otherwise
+// pop that many cells (zeros, once the stack runs out) before failing. Names are 4 cells; 100 is generous.
+const FP_NAME_MAX=100;
+
 class InstructionExecutor{
   constructor(interp){
     this.I=interp;
@@ -438,12 +442,12 @@ class InstructionExecutor{
       // the per-IP stack ip.fp[letter] and update ip.fpCache for O(1) dispatch.
       // Push the fingerprint id and 1 (success) onto the stack.
       // Reflect if the fingerprint is not found.
-      case 40:{const n=t.pop();let id=0;for(let i=0;i<n;i++)id=(id*256+t.pop())|0;const lib=this.libs.get(id);if(!lib){this._reflect(ip);break}for(let c=65;c<=90;c++)if(lib[c]){if(!ip.fp.has(c))ip.fp.set(c,[]);ip.fp.get(c).push(lib[c]);ip.fpCache[c-65]=lib[c];}t.push(id);t.push(1)}break;
+      case 40:{const n=t.pop();if(n>FP_NAME_MAX){this._reflect(ip);break}let id=0;for(let i=0;i<n;i++)id=(id*256+t.pop())|0;const lib=this.libs.get(id);if(!lib){this._reflect(ip);break}for(let c=65;c<=90;c++)if(lib[c]){if(!ip.fp.has(c))ip.fp.set(c,[]);ip.fp.get(c).push(lib[c]);ip.fpCache[c-65]=lib[c];}t.push(id);t.push(1)}break;
       // ) Unload fingerprint
       // Same id-building protocol as (. Pop each letter's handler stack
       // and restore the previous handler in fpCache (or null if stack empties).
       // Reflect if the fingerprint is not found.
-      case 41:{const n=t.pop();let id=0;for(let i=0;i<n;i++)id=(id*256+t.pop())|0;const lib=this.libs.get(id);if(!lib){this._reflect(ip);break}for(let c=65;c<=90;c++){const s=ip.fp.get(c);if(s&&s.length&&lib[c]){s.pop();ip.fpCache[c-65]=s.length?s[s.length-1]:null;}}}break;
+      case 41:{const n=t.pop();if(n>FP_NAME_MAX){this._reflect(ip);break}let id=0;for(let i=0;i<n;i++)id=(id*256+t.pop())|0;const lib=this.libs.get(id);if(!lib){this._reflect(ip);break}for(let c=65;c<=90;c++){const s=ip.fp.get(c);if(s&&s.length&&lib[c]){s.pop();ip.fpCache[c-65]=s.length?s[s.length-1]:null;}}}break;
       // i file input, o file output — backed by I.fileIO (no backend: reflect).
       case 105:this._fileIn(ip);break;
       case 111:this._fileOut(ip);break;
