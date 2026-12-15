@@ -408,6 +408,56 @@ async function saveFile(data,fn,what,mime){
 })();
 
 /* ═══════════════════════════════════════════════════════════
+   SAVE LOCATION
+   .b98 and .tf126 saves open a save dialog where the browser has one (Chrome, Edge: showSaveFilePicker) when
+   "Ask where to save" is on. Firefox and Waterfox give pages no such call, so there a save is still a download
+   (after the name prompt); the browser's own "Always ask you where to save files" setting is how to get a dialog.
+   The default folder is a folder handle kept in IndexedDB; it only says where the dialog starts.
+   ═══════════════════════════════════════════════════════════ */
+const SavePrefs=(()=>{
+  const KEY='trefunge98-savepref';
+  const P={ask:true,dir:null,
+    canPick:typeof window.showSaveFilePicker==='function',canDir:typeof window.showDirectoryPicker==='function',
+    setAsk(v){P.ask=!!v;try{localStorage.setItem(KEY,JSON.stringify({ask:P.ask}));}catch(e){}},
+    async setDir(h){P.dir=h||null;try{await kv('readwrite',s=>h?s.put(h,'saveDir'):s.delete('saveDir'));}catch(e){}},
+    load(){return kv('readonly',s=>s.get('saveDir')).then(h=>{P.dir=h||null;}).catch(()=>{});}};
+  try{if(JSON.parse(localStorage.getItem(KEY)||'{}').ask===false)P.ask=false;}catch(e){}
+  const db=()=>new Promise((res,rej)=>{try{const r=indexedDB.open('trefunge98-prefs',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);}catch(e){rej(e);}});
+  const kv=async(mode,fn)=>{const d=await db();try{return await new Promise((res,rej)=>{const tx=d.transaction('kv',mode),rq=fn(tx.objectStore('kv'));tx.oncomplete=()=>res(rq&&rq.result);tx.onerror=tx.onabort=()=>rej(tx.error);});}finally{d.close();}};
+  return P;
+})();
+// Save text under a suggested name: true once it is saved or handed to the browser, false if the person cancelled the dialog.
+async function saveTextFile(text,fn,what){
+  if(SavePrefs.ask&&SavePrefs.canPick){
+    try{
+      const ext=(/\.[A-Za-z0-9]{1,15}$/.exec(fn)||['.txt'])[0].toLowerCase();
+      const o={suggestedName:fn,types:[{description:what,accept:{'text/plain':[ext]}}]};
+      if(SavePrefs.dir)o.startIn=SavePrefs.dir;else o.id='trefunge-save';   // no default folder: the browser reopens where the last save went
+      const h=await window.showSaveFilePicker(o);
+      const w=await h.createWritable();await w.write(text);await w.close();
+      return true;
+    }catch(e){if(e&&e.name==='AbortError')return false;}   // anything else (not allowed here, can't write): fall back to a download
+  }
+  downloadText(text,fn);return true;
+}
+(function(){   // Options panel: Saving
+  const chk=document.getElementById('chkAskSave'),note=document.getElementById('saveNote'),row=document.getElementById('saveDirRow'),nm=document.getElementById('saveDirName');
+  if(!chk)return;
+  const show=()=>{
+    chk.disabled=!SavePrefs.canPick;chk.checked=SavePrefs.canPick&&SavePrefs.ask;
+    note.textContent=SavePrefs.canPick
+      ?'Opens the browser\'s save dialog. It starts in the default folder below, or where you saved last.'
+      :'This browser gives pages no save dialog, so saves go to the downloads folder. In Firefox or Waterfox, turn on "Always ask you where to save files" in Settings > General > Downloads.';
+    row.style.display=(SavePrefs.canPick&&SavePrefs.canDir)?'flex':'none';
+    nm.textContent=SavePrefs.dir?(SavePrefs.dir.name||'(chosen folder)'):'none (last used)';
+  };
+  chk.onchange=()=>SavePrefs.setAsk(chk.checked);
+  document.getElementById('btnSaveDir').onclick=async()=>{try{await SavePrefs.setDir(await window.showDirectoryPicker({id:'trefunge-savedir'}));}catch(e){}show();};
+  document.getElementById('btnSaveDirClear').onclick=async()=>{await SavePrefs.setDir(null);show();};
+  show();SavePrefs.load().then(show);
+})();
+
+/* ═══════════════════════════════════════════════════════════
    ASCII CHART
    ═══════════════════════════════════════════════════════════ */
 const CTRL_NAMES=['NUL','SOH','STX','ETX','EOT','ENQ','ACK','BEL','BS','HT','LF','VT','FF','CR','SO','SI','DLE','DC1','DC2','DC3','DC4','NAK','SYN','ETB','CAN','EM','SUB','ESC','FS','GS','RS','US'];
@@ -583,8 +633,8 @@ document.getElementById('fileInput').onchange=e=>{const file=e.target.files[0];i
 document.getElementById('btnClear').onclick=()=>{document.getElementById('btnClear').style.display='none';document.getElementById('clearconfirm').style.display='flex';};
 document.getElementById('btnClearYes').onclick=()=>{undoableClear();cursorX=null;selSet=new Set();document.getElementById('btnClear').style.display='';document.getElementById('clearconfirm').style.display='none';refresh();};
 document.getElementById('btnClearNo').onclick=()=>{document.getElementById('btnClear').style.display='';document.getElementById('clearconfirm').style.display='none';};
-document.getElementById('btnExportB98').onclick=async()=>{const base=tabs[activeTabIdx].name.replace(/\.b98$/i,'').replace(/[\\/:*?"<>|]/g,'_');const fn=(SavePrefs.ask&&SavePrefs.canPick)?base+'.b98':prompt('Save as:',base+'.b98');if(fn&&await saveFile(editSpace.exportB98(),fn,'Befunge-98 source','text/plain'))_markExported();};
-document.getElementById('btnExportJSON').onclick=async()=>{const base=tabs[activeTabIdx].name.replace(/\.(tf126|json)$/i,'').replace(/[\\/:*?"<>|]/g,'_');const fn=(SavePrefs.ask&&SavePrefs.canPick)?base+'.tf126':prompt('Save as:',base+'.tf126');if(fn){const obj=editSpace.saveObject();obj.options={dims:fungeDims,negSpace};obj.annotations=[...annotations.entries()].map(([k,v])=>{const[x,y,z]=k.split(',').map(Number);return{x,y,z,...v};});const text=FungeSpace.saveText(obj),gz=SavePrefs.gz;if(await(gz?saveFile(gzipBytes(text),fn,'Trefunge-98 save (gzip)','application/gzip'):saveFile(text,fn,'Trefunge-98 save (text)','text/plain')))_markExported();}};
+document.getElementById('btnExportB98').onclick=async()=>{const base=tabs[activeTabIdx].name.replace(/\.b98$/i,'').replace(/[\\/:*?"<>|]/g,'_');const fn=(SavePrefs.ask&&SavePrefs.canPick)?base+'.b98':prompt('Save as:',base+'.b98');if(fn&&await saveTextFile(editSpace.exportB98(),fn,'Befunge-98 source'))_markExported();};
+document.getElementById('btnExportJSON').onclick=async()=>{const base=tabs[activeTabIdx].name.replace(/\.(tf126|json)$/i,'').replace(/[\\/:*?"<>|]/g,'_');const fn=(SavePrefs.ask&&SavePrefs.canPick)?base+'.tf126':prompt('Save as:',base+'.tf126');if(fn){const obj=JSON.parse(editSpace.exportJSON());obj.options={dims:fungeDims,negSpace};obj.annotations=[...annotations.entries()].map(([k,v])=>{const[x,y,z]=k.split(',').map(Number);return{x,y,z,...v};});if(await saveTextFile(JSON.stringify(obj,null,2),fn,'Trefunge-98 save'))_markExported();}};
 document.getElementById('btnZm').onclick=()=>{stepSlice(-1);refresh();};
 document.getElementById('btnZp').onclick=()=>{stepSlice(1);refresh();};
 document.getElementById('btnX10m').onclick=()=>{scrollView(-10,0);refresh();};
