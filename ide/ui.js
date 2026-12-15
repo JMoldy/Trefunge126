@@ -32,14 +32,21 @@ function doWalk(){
     itvId=requestAnimationFrame(tick);itvIsRaf=true;
   }
 }
+// Run reads the clock once per batch of ticks, not once per tick (a clock read costs about as much as a tick). The batch size adjusts
+// itself so a read comes about every millisecond, whatever one tick costs, so the 13 ms slice still ends on time with heavy ticks.
+let _runBatch=64;
 function doRun(){
   if(execMode==='running'){stopInterval();execMode='idle';refresh();return;}
   clearTimeout(_autosaveTimer);_autosaveTimer=null;
   stopInterval();ensureInterp();if(interp.paused)interp.paused=false;execMode='running';
   itvId=setInterval(()=>{
     if(!interp||interp.halted){stopInterval();execMode='idle';refresh();return;}
-    const deadline=performance.now()+13;
-    do{interp.step();}while(!interp.halted&&!interp.paused&&performance.now()<deadline);
+    let t=performance.now();const deadline=t+13;
+    do{
+      for(let i=0;i<_runBatch&&!interp.halted&&!interp.paused;i++)interp.step();
+      const t2=performance.now(),dt=t2-t;t=t2;
+      if(dt<0.3)_runBatch=Math.min(_runBatch*2,1024);else if(dt>1.2)_runBatch=Math.max(_runBatch>>1,1);
+    }while(!interp.halted&&!interp.paused&&t<deadline);
     if(interp.paused){stopInterval();execMode='idle';}
     refresh();
   },16);itvIsRaf=false;

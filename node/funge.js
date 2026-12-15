@@ -45,7 +45,7 @@
        on every machine.
      - No heatmap, flashes, breakpoints or tracing.
    ═══════════════════════════════════════════════════════════ */
-const fs = require('fs'), path = require('path'), vm = require('vm');
+const fs = require('fs'), path = require('path');
 const { StringDecoder } = require('string_decoder');
 const tty = require('tty');
 
@@ -100,22 +100,26 @@ function boot(opts) {
   });
   const timers = [];
   let timerId = 0, tickNow = () => 0;
-  const sb = {
+  // The core is loaded as a function body, with the browser things it may touch passed in as parameters, so it sees only these and nothing
+  // of this process. (A separate vm context did the same job but ran the interpreter at under half the speed.)
+  const env = {
     console, performance,
     window: { AudioContext: stub }, document: { getElementById: () => null }, navigator: {},
     setTimeout: (fn, ms) => { const t = { id: ++timerId, at: tickNow() + Math.max(0, +ms || 0), fn }; timers.push(t); return t.id; },
     clearTimeout: id => { const i = timers.findIndex(t => t.id === id); if (i >= 0) timers.splice(i, 1); },
   };
-  vm.createContext(sb);
   const read = f => fs.readFileSync(path.join(CORE, f), 'utf8').replace(/\r/g, '');
   const fps = fs.readdirSync(path.join(CORE, 'fp')).filter(f => f.endsWith('.js')).sort().map(f => 'fp/' + f);
   let src = ['funge-space.js', 'fingerprints.js', ...fps, 'interpreter.js'].map(read).join('\n;\n');
-  if (opts.seed !== null) {   // mulberry32
-    src += `\n;Math.random=(()=>{let a=${opts.seed >>> 0};return()=>{a=(a+0x6D2B79F5)|0;let t=Math.imul(a^(a>>>15),1|a);t=(t+Math.imul(t^(t>>>7),61|t))^t;return((t^(t>>>14))>>>0)/4294967296;};})();`;
+  if (opts.seed !== null) {   // mulberry32, on a copy of Math, so seeding does not touch this process's own Math.random
+    let a = opts.seed >>> 0;
+    const M = {}; for (const k of Object.getOwnPropertyNames(Math)) M[k] = Math[k];
+    M.random = () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+    env.Math = M;
   }
-  src += '\n;globalThis.__x={Interpreter,FungeSpace,IP};';
-  vm.runInContext(src, sb, { filename: 'funge-core' });
-  return { X: sb.__x, timers, setClock: f => { tickNow = f; } };
+  src += '\n;return {Interpreter,FungeSpace,IP};';
+  const X = new Function(...Object.keys(env), src)(...Object.values(env));
+  return { X, timers, setClock: f => { tickNow = f; } };
 }
 
 // ── loading the program ──────────────────────────────────
