@@ -54,7 +54,7 @@ function applySaveOptions(o){
   if(o.dims===1||o.dims===2||o.dims===3)setDims(o.dims);
 }
 function loadFileText(text){
-  try{if(text.trimStart().startsWith('{')){const obj=JSON.parse(text);if(obj.format==='trefunge98'&&Array.isArray(obj.cells)){applySaveOptions(obj.options);undoableReplace(()=>{editSpace.data.clear();editSpace._b=null;obj.cells.forEach(({x,y,z,v})=>editSpace.set(x??0,y??0,z??0,v));});annotations=new Map();if(obj.annotations)obj.annotations.forEach(a=>annotations.set(`${a.x},${a.y},${a.z}`,noteFromJSON(a)));cursorX=null;selSet=new Set();refresh();return;}}}catch(e){}
+  try{if(text.trimStart().startsWith('{')){const obj=JSON.parse(text);if(FungeSpace.isSave(obj)){applySaveOptions(obj.options);undoableReplace(()=>{editSpace.data.clear();editSpace._b=null;editSpace.loadSaveObject(obj);});annotations=new Map();if(obj.annotations)obj.annotations.forEach(a=>annotations.set(`${a.x},${a.y},${a.z}`,noteFromJSON(a)));cursorX=null;selSet=new Set();refresh();return;}}}catch(e){}
   undoableLoad(text,fungeDims);cursorX=null;selSet=new Set();refresh();
 }
 
@@ -340,7 +340,19 @@ function renderWriteDirs(){
 }
 
 function escHtml(s){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
-function downloadText(text,fn){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'text/plain'}));a.download=fn;a.click();URL.revokeObjectURL(a.href);}
+function downloadData(data,fn,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type}));a.download=fn;a.click();URL.revokeObjectURL(a.href);}
+function downloadText(text,fn){downloadData(text,fn,'text/plain');}
+
+// gzip, for .tf126 (CompressionStream is built into current Chrome, Edge, Firefox and Waterfox; without it a save is just left uncompressed, and a load of either works).
+async function gzipBytes(text){
+  const raw=new TextEncoder().encode(text);
+  if(typeof CompressionStream!=='function')return raw;
+  try{const cs=new CompressionStream('gzip'),w=cs.writable.getWriter();w.write(raw).catch(()=>{});w.close().catch(()=>{});return new Uint8Array(await new Response(cs.readable).arrayBuffer());}catch(e){return raw;}
+}
+async function gunzipBytes(bytes){
+  const ds=new DecompressionStream('gzip'),w=ds.writable.getWriter();w.write(bytes).catch(()=>{});w.close().catch(()=>{});
+  return new Uint8Array(await new Response(ds.readable).arrayBuffer());
+}
 
 /* ═══════════════════════════════════════════════════════════
    SAVE LOCATION
@@ -351,35 +363,37 @@ function downloadText(text,fn){const a=document.createElement('a');a.href=URL.cr
    ═══════════════════════════════════════════════════════════ */
 const SavePrefs=(()=>{
   const KEY='trefunge98-savepref';
-  const P={ask:true,dir:null,
+  const P={ask:true,gz:true,dir:null,
     canPick:typeof window.showSaveFilePicker==='function',canDir:typeof window.showDirectoryPicker==='function',
-    setAsk(v){P.ask=!!v;try{localStorage.setItem(KEY,JSON.stringify({ask:P.ask}));}catch(e){}},
+    setAsk(v){P.ask=!!v;P.store();},setGz(v){P.gz=!!v;P.store();},
+    store(){try{localStorage.setItem(KEY,JSON.stringify({ask:P.ask,gz:P.gz}));}catch(e){}},
     async setDir(h){P.dir=h||null;try{await kv('readwrite',s=>h?s.put(h,'saveDir'):s.delete('saveDir'));}catch(e){}},
     load(){return kv('readonly',s=>s.get('saveDir')).then(h=>{P.dir=h||null;}).catch(()=>{});}};
-  try{if(JSON.parse(localStorage.getItem(KEY)||'{}').ask===false)P.ask=false;}catch(e){}
+  try{const s=JSON.parse(localStorage.getItem(KEY)||'{}');if(s.ask===false)P.ask=false;if(s.gz===false)P.gz=false;}catch(e){}
   const db=()=>new Promise((res,rej)=>{try{const r=indexedDB.open('trefunge98-prefs',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);}catch(e){rej(e);}});
   const kv=async(mode,fn)=>{const d=await db();try{return await new Promise((res,rej)=>{const tx=d.transaction('kv',mode),rq=fn(tx.objectStore('kv'));tx.oncomplete=()=>res(rq&&rq.result);tx.onerror=tx.onabort=()=>rej(tx.error);});}finally{d.close();}};
   return P;
 })();
-// Save text under a suggested name: true once it is saved or handed to the browser, false if the person cancelled the dialog.
-async function saveTextFile(text,fn,what){
+// Save a file under a suggested name: true once it is saved or handed to the browser, false if the person cancelled the dialog.
+// data is text, bytes, or a promise of either (the dialog opens straight away, while the data is still being made).
+async function saveFile(data,fn,what,mime){
   if(SavePrefs.ask&&SavePrefs.canPick){
     try{
       const ext=(/\.[A-Za-z0-9]{1,15}$/.exec(fn)||['.txt'])[0].toLowerCase();
-      const o={suggestedName:fn,types:[{description:what,accept:{'text/plain':[ext]}}]};
+      const o={suggestedName:fn,types:[{description:what,accept:{[mime]:[ext]}}]};
       if(SavePrefs.dir)o.startIn=SavePrefs.dir;else o.id='trefunge-save';   // no default folder: the browser reopens where the last save went
-      const h=await window.showSaveFilePicker(o);
-      const w=await h.createWritable();await w.write(text);await w.close();
+      const [h,d]=await Promise.all([window.showSaveFilePicker(o),data]);
+      const w=await h.createWritable();await w.write(d);await w.close();
       return true;
     }catch(e){if(e&&e.name==='AbortError')return false;}   // anything else (not allowed here, can't write): fall back to a download
   }
-  downloadText(text,fn);return true;
+  downloadData(await data,fn,mime);return true;
 }
 (function(){   // Options panel: Saving
-  const chk=document.getElementById('chkAskSave'),note=document.getElementById('saveNote'),row=document.getElementById('saveDirRow'),nm=document.getElementById('saveDirName');
+  const chk=document.getElementById('chkAskSave'),gzc=document.getElementById('chkGzSave'),note=document.getElementById('saveNote'),row=document.getElementById('saveDirRow'),nm=document.getElementById('saveDirName');
   if(!chk)return;
   const show=()=>{
-    chk.disabled=!SavePrefs.canPick;chk.checked=SavePrefs.canPick&&SavePrefs.ask;
+    chk.disabled=!SavePrefs.canPick;chk.checked=SavePrefs.canPick&&SavePrefs.ask;gzc.checked=SavePrefs.gz;
     note.textContent=SavePrefs.canPick
       ?'Opens the browser\'s save dialog. It starts in the default folder below, or where you saved last.'
       :'This browser gives pages no save dialog, so saves go to the downloads folder. In Firefox or Waterfox, turn on "Always ask you where to save files" in Settings > General > Downloads.';
@@ -387,6 +401,7 @@ async function saveTextFile(text,fn,what){
     nm.textContent=SavePrefs.dir?(SavePrefs.dir.name||'(chosen folder)'):'none (last used)';
   };
   chk.onchange=()=>SavePrefs.setAsk(chk.checked);
+  gzc.onchange=()=>SavePrefs.setGz(gzc.checked);
   document.getElementById('btnSaveDir').onclick=async()=>{try{await SavePrefs.setDir(await window.showDirectoryPicker({id:'trefunge-savedir'}));}catch(e){}show();};
   document.getElementById('btnSaveDirClear').onclick=async()=>{await SavePrefs.setDir(null);show();};
   show();SavePrefs.load().then(show);
@@ -558,8 +573,9 @@ document.getElementById('speedInput').oninput=e=>{speed=Math.max(1,Math.min(9999
 document.getElementById('speedInput').onblur=e=>{const v=Math.max(1,Math.min(9999,parseInt(e.target.value)||1));speed=v;e.target.value=v;};
 document.getElementById('btnAuto').onclick=()=>{autoDir=!autoDir;autoDirStringPaused=false;autoDirSkipNext=false;renderWriteDirs();canvas.focus();};
 document.getElementById('btnLoad').onclick=()=>document.getElementById('fileInput').click();
-document.getElementById('fileInput').onchange=e=>{const file=e.target.files[0];if(!file)return;const r=new FileReader();r.onload=ev=>{const bytes=new Uint8Array(ev.target.result);let s=null;
-  // Our saves (.tf126, JSON text inside; older .json saves still load, they are just not listed in the file picker) are UTF-8 (notes can hold any text).
+document.getElementById('fileInput').onchange=e=>{const file=e.target.files[0];if(!file)return;const r=new FileReader();r.onload=async ev=>{let bytes=new Uint8Array(ev.target.result);let s=null;
+  if(bytes[0]===0x1f&&bytes[1]===0x8b){try{bytes=await gunzipBytes(bytes);}catch(err){}}   // a .tf126 is gzip; if that fails, read the bytes as they are
+  // Our saves (.tf126, JSON text inside, gzipped; older uncompressed saves and .json saves still load, they are just not listed in the file picker) are UTF-8 (notes can hold any text).
   // Programs are raw bytes (one byte = one cell), so those are read byte-per-char.
   try{const u=new TextDecoder('utf-8',{fatal:true}).decode(bytes);if(u.trimStart().startsWith('{')){const o=JSON.parse(u);if(o&&o.format==='trefunge98')s=u;}}catch(err){}
   if(s===null){s='';for(const b of bytes)s+=String.fromCharCode(b);}
@@ -567,8 +583,8 @@ document.getElementById('fileInput').onchange=e=>{const file=e.target.files[0];i
 document.getElementById('btnClear').onclick=()=>{document.getElementById('btnClear').style.display='none';document.getElementById('clearconfirm').style.display='flex';};
 document.getElementById('btnClearYes').onclick=()=>{undoableClear();cursorX=null;selSet=new Set();document.getElementById('btnClear').style.display='';document.getElementById('clearconfirm').style.display='none';refresh();};
 document.getElementById('btnClearNo').onclick=()=>{document.getElementById('btnClear').style.display='';document.getElementById('clearconfirm').style.display='none';};
-document.getElementById('btnExportB98').onclick=async()=>{const base=tabs[activeTabIdx].name.replace(/\.b98$/i,'').replace(/[\\/:*?"<>|]/g,'_');const fn=(SavePrefs.ask&&SavePrefs.canPick)?base+'.b98':prompt('Save as:',base+'.b98');if(fn&&await saveTextFile(editSpace.exportB98(),fn,'Befunge-98 source'))_markExported();};
-document.getElementById('btnExportJSON').onclick=async()=>{const base=tabs[activeTabIdx].name.replace(/\.(tf126|json)$/i,'').replace(/[\\/:*?"<>|]/g,'_');const fn=(SavePrefs.ask&&SavePrefs.canPick)?base+'.tf126':prompt('Save as:',base+'.tf126');if(fn){const obj=JSON.parse(editSpace.exportJSON());obj.options={dims:fungeDims,negSpace};obj.annotations=[...annotations.entries()].map(([k,v])=>{const[x,y,z]=k.split(',').map(Number);return{x,y,z,...v};});if(await saveTextFile(JSON.stringify(obj,null,2),fn,'Trefunge-98 save'))_markExported();}};
+document.getElementById('btnExportB98').onclick=async()=>{const base=tabs[activeTabIdx].name.replace(/\.b98$/i,'').replace(/[\\/:*?"<>|]/g,'_');const fn=(SavePrefs.ask&&SavePrefs.canPick)?base+'.b98':prompt('Save as:',base+'.b98');if(fn&&await saveFile(editSpace.exportB98(),fn,'Befunge-98 source','text/plain'))_markExported();};
+document.getElementById('btnExportJSON').onclick=async()=>{const base=tabs[activeTabIdx].name.replace(/\.(tf126|json)$/i,'').replace(/[\\/:*?"<>|]/g,'_');const fn=(SavePrefs.ask&&SavePrefs.canPick)?base+'.tf126':prompt('Save as:',base+'.tf126');if(fn){const obj=editSpace.saveObject();obj.options={dims:fungeDims,negSpace};obj.annotations=[...annotations.entries()].map(([k,v])=>{const[x,y,z]=k.split(',').map(Number);return{x,y,z,...v};});const text=FungeSpace.saveText(obj),gz=SavePrefs.gz;if(await(gz?saveFile(gzipBytes(text),fn,'Trefunge-98 save (gzip)','application/gzip'):saveFile(text,fn,'Trefunge-98 save (text)','text/plain')))_markExported();}};
 document.getElementById('btnZm').onclick=()=>{stepSlice(-1);refresh();};
 document.getElementById('btnZp').onclick=()=>{stepSlice(1);refresh();};
 document.getElementById('btnX10m').onclick=()=>{scrollView(-10,0);refresh();};
