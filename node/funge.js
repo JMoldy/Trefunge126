@@ -122,24 +122,21 @@ function boot(opts) {
 function loadProgram(I, opts) {
   let buf;
   try { buf = fs.readFileSync(opts.file); } catch (e) { fail('cannot read ' + opts.file + ' (' + e.code + ')'); }
-  let gz = false;
-  if (buf[0] === 0x1f && buf[1] === 0x8b) { try { buf = require('zlib').gunzipSync(buf); gz = true; } catch (e) { /* not gzip after all: read the bytes as they are */ } }
-  let text = buf.toString(gz || opts.utf8 ? 'utf8' : 'latin1');   // a .tf126 is gzipped UTF-8 JSON
+  let text = buf.toString(opts.utf8 ? 'utf8' : 'latin1');
   if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
-  let save = null, saved = {};   // saved: the options the IDE recorded in a .tf126
+  let cells = null, saved = {};   // saved: the options the IDE recorded in a .tf126
   if (text.trimStart().startsWith('{')) {   // same test the IDE uses for a save
-    try { const o = JSON.parse(text); if (I.space.constructor.isSave(o)) { save = o; if (o.options && typeof o.options === 'object') saved = o.options; } } catch (e) { /* plain text then */ }
+    try { const o = JSON.parse(text); if (o && o.format === 'trefunge98' && Array.isArray(o.cells)) { cells = o.cells; if (o.options && typeof o.options === 'object') saved = o.options; } } catch (e) { /* plain text then */ }
   }
   let dims = opts.dims, neg = opts.neg;   // a flag on the command line beats the save, the save beats guessing
   if (dims === 'auto' && (saved.dims === 1 || saved.dims === 2 || saved.dims === 3)) dims = saved.dims;
   if (neg === 'auto' && typeof saved.negSpace === 'boolean') neg = saved.negSpace;
-  let b = null;
-  if (save) { I.space.loadSaveObject(save); b = I.space.getBounds(); }
-  if (dims === 'auto') dims = save ? (b.z0 !== 0 || b.z1 !== 0 ? 3 : 2) : (text.includes('\f') ? 3 : 2);
-  if (neg === 'auto') neg = !!save && (b.x0 < 0 || b.y0 < 0 || b.z0 < 0);
+  if (dims === 'auto') dims = cells ? (cells.some(c => c.z) ? 3 : 2) : (text.includes('\f') ? 3 : 2);
+  if (neg === 'auto') neg = !!cells && cells.some(c => c.x < 0 || c.y < 0 || c.z < 0);
   I.dims = dims; I.allowNeg = neg;
-  if (!save) I.space.load(text, dims);
-  return { dims, neg, save: !!save };
+  if (cells) { for (const c of cells) I.space.set(c.x ?? 0, c.y ?? 0, c.z ?? 0, c.v); I.space.getBounds(); }
+  else I.space.load(text, dims);
+  return { dims, neg, save: !!cells };
 }
 
 // ── i and o on real files ────────────────────────────────

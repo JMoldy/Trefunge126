@@ -44,7 +44,6 @@
        shrink the bounding box
      • If _b is null, getBounds() does a full O(n) rebuild
    ─────────────────────────────────────────────────────────── */
-const SAVE_GRID_MAX=2048;   // see FungeSpace.saveObject
 class FungeSpace{
   constructor(){
     this.data=new Map(); // non-space cells: "x|y[|z]" → integer
@@ -132,57 +131,19 @@ class FungeSpace{
     return levels.join('\f');
   }
 
-  // ── Save file (.tf126) ──────────────────────────────────
-  // Printable cells (33..126) are the characters of a text grid, one row per line in the file. Every other cell (a plain
-  // number, a control byte: anything with no single visible character) is listed in `extra` as [x,y,z,v], in z, y, x order.
-  // The grid starts at (0,0,0), or lower on an axis that has cells below 0, so adding a cell does not move the rows that are
-  // already there, and the same cells always give the same text. A printable cell more than SAVE_GRID_MAX from the origin
-  // goes in `extra` too, so one stray far cell cannot make a huge empty grid. Rows lose trailing spaces; so do layers (rows).
-  saveObject(){
-    const g=[],extra=[];
+  // Export as JSON — preserves all cell values including non-printable
+  // ones that .b98 export would lose.
+  exportJSON(){
+    const entries=[];
     for(const[k,v]of this.data){
-      const p=k.split('|'),x=+p[0],y=+p[1],z=p.length>2?+p[2]:0;
-      if(v>32&&v<127&&Math.abs(x)<=SAVE_GRID_MAX&&Math.abs(y)<=SAVE_GRID_MAX&&Math.abs(z)<=SAVE_GRID_MAX)g.push([x,y,z,v]);
-      else extra.push([x,y,z,v]);
+      const p=k.split('|');
+      const x=Number(p[0]),y=Number(p[1]??0),z=Number(p[2]??0);
+      const e={x,v,ch:v>=32&&v<127?String.fromCharCode(v):null};
+      if(y!==0)e.y=y;
+      if(z!==0)e.z=z;
+      entries.push(e);
     }
-    extra.sort((a,b)=>a[2]-b[2]||a[1]-b[1]||a[0]-b[0]);
-    let ox=0,oy=0,oz=0;
-    for(const c of g){if(c[0]<ox)ox=c[0];if(c[1]<oy)oy=c[1];if(c[2]<oz)oz=c[2];}
-    const layers=[];   // layers[z-oz][y-oy][x-ox] = character; sparse, so a length is "last cell + 1"
-    for(const[x,y,z,v]of g){
-      const L=layers[z-oz]||(layers[z-oz]=[]),R=L[y-oy]||(L[y-oy]=[]);
-      R[x-ox]=String.fromCharCode(v);
-    }
-    const grid=[];
-    for(let i=0;i<layers.length;i++){
-      const L=layers[i]||[],rows=[];
-      for(let j=0;j<L.length;j++)rows.push(L[j]?Array.from(L[j],c=>c||' ').join(''):'');
-      grid.push(rows);
-    }
-    return{format:'trefunge98',version:2,origin:[ox,oy,oz],grid,extra};
-  }
-  // The text of a save (a saveObject plus optional options and annotations): one grid row, one extra cell and one note per line.
-  static saveText(o){
-    const J=JSON.stringify;
-    const list=(name,items,fmt)=>items.length?['  "'+name+'": [',...items.map((it,i)=>'    '+fmt(it)+(i<items.length-1?',':'')),'  ]']:['  "'+name+'": []'];
-    const parts=[['  "format": '+J(o.format)],['  "version": '+J(o.version)]];
-    if(o.options)parts.push(['  "options": '+J(o.options)]);
-    parts.push(['  "origin": '+J(o.origin)]);
-    parts.push(list('grid',o.grid,layer=>layer.length?'[\n'+layer.map((r,i)=>'      '+J(r)+(i<layer.length-1?',':'')).join('\n')+'\n    ]':'[]'));
-    parts.push(list('extra',o.extra,c=>J(c)));
-    if(o.annotations)parts.push(list('annotations',o.annotations,a=>J(a)));
-    return'{\n'+parts.map(p=>p.join('\n')).join(',\n')+'\n}\n';
-  }
-  // Is this parsed JSON one of our saves? (An older save listed its cells as {x,y,z,v} objects; those still load.)
-  static isSave(o){return!!o&&o.format==='trefunge98'&&(Array.isArray(o.grid)||Array.isArray(o.cells));}
-  // Write a parsed save's cells into this space (clear it first if it should replace what is there).
-  loadSaveObject(o){
-    if(Array.isArray(o.grid)){
-      const org=Array.isArray(o.origin)?o.origin:[0,0,0],ox=org[0]|0,oy=org[1]|0,oz=org[2]|0;
-      o.grid.forEach((rows,zi)=>rows.forEach((s,yi)=>{for(let xi=0;xi<s.length;xi++){const c=s.charCodeAt(xi);if(c>32)this.set(ox+xi,oy+yi,oz+zi,c);}}));
-    }
-    if(Array.isArray(o.extra))for(const c of o.extra)this.set(c[0],c[1],c[2],c[3]);
-    if(Array.isArray(o.cells))for(const c of o.cells)this.set(c.x??0,c.y??0,c.z??0,c.v);
+    return JSON.stringify({format:'trefunge98',cells:entries},null,2);
   }
 }
 /* ───────────────────────────────────────────────────────────
