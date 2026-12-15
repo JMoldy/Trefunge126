@@ -137,6 +137,8 @@ canvas.bpcanvas{display:block;margin:3px 0;border:1px solid var(--border);max-he
 
 /* ── files panel ── */
 .fs-drop{border:1px dashed var(--border);border-radius:var(--btn-radius,3px);padding:8px;margin-bottom:4px;font-size:0.72em;color:var(--text-muted);text-align:center}
+.fs-divider{border-top:1px solid var(--border);margin:6px 0 10px}
+.fs-actions{display:flex;gap:4px;flex-wrap:wrap;margin:2px 0 6px}
 .fs-drop.over{border-color:var(--accent);color:var(--text)}
 .fs-row{display:flex;align-items:center;gap:4px;padding:2px 0;font-size:0.75em;border-bottom:1px solid var(--border)}
 .fs-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text)}
@@ -312,7 +314,7 @@ canvas.bpcanvas{display:block;margin:3px 0;border:1px solid var(--border);max-he
   <div id="middle">
     <div id="stackpanel">
       <div class="phdr" style="margin-bottom:6px">Stack
-        <button class="small" style="margin-left:auto;font-size:0.7em" id="btnTraceDumpOpen" title="Dump trace logs">💾</button>
+        <button class="small" style="margin-left:auto;font-size:0.7em" id="btnTraceDumpOpen" title="Dump trace logs">Dump</button>
       </div>
       <div id="stackcontent"></div>
     </div>
@@ -343,10 +345,10 @@ canvas.bpcanvas{display:block;margin:3px 0;border:1px solid var(--border);max-he
         <button id="btnHome" class="small" title="Home (0,0,0)">⌂</button>
         <button id="btnUndo" class="small" title="Undo (Ctrl+Z)" disabled>↩</button>
         <button id="btnRedo" class="small" title="Redo (Ctrl+Y)" disabled>↪</button>
-        <button id="btnGoto" class="small" title="Find / Jump to (Ctrl+F)">🔍</button>
+        <button id="btnGoto" class="small" title="Find / Jump to (Ctrl+F)">Find</button>
         <div class="sep" style="height:14px"></div>
         <button id="btnFlowGhost" class="small" title="Flow ghost: preview IP paths from hovered cell">↝</button>
-        <button id="btnHotpath" class="small" title="Hotpath heatmap: colour cells by visit frequency">🔥</button>
+        <button id="btnHotpath" class="small" title="Hotpath heatmap: colour cells by visit frequency">Heat</button>
         <button id="btnPgFlash" class="small" title="p/g flash: pulse cells touched by put/get instructions">p/g</button>
         <div style="flex:1"></div>
         <span id="sellabel" style="font-size:0.69em;color:var(--text-muted)"></span>
@@ -389,12 +391,14 @@ canvas.bpcanvas{display:block;margin:3px 0;border:1px solid var(--border);max-he
         <div class="rpanel" id="panel-bp" style="width:200px">
           <div class="phdr">📋 Blueprints
             <span style="display:flex;gap:3px;margin-left:auto">
-              <button class="small" id="btnBPPaste" title="Paste text as blueprint">📝</button>
-              <button class="small" id="btnBPImport" title="Import blueprints">⬇</button>
-              <button class="small" id="btnBPExport" title="Export blueprints">⬆</button>
               <button class="small" title="Close panel" onclick="togglePanel('bp')">✕</button>
-              <input id="bpFileInput" type="file" accept=".json" style="display:none"/>
             </span>
+          </div>
+          <div class="fs-actions" style="padding:0 6px">
+            <button class="small" id="btnBPPaste" title="Paste text as blueprint">Paste</button>
+            <button class="small" id="btnBPImport" title="Import blueprints">Import</button>
+            <button class="small" id="btnBPExport" title="Export blueprints">Export</button>
+            <input id="bpFileInput" type="file" accept=".json" style="display:none"/>
           </div>
           <div id="bpcontent"></div>
         </div>
@@ -473,24 +477,6 @@ canvas.bpcanvas{display:block;margin:3px 0;border:1px solid var(--border);max-he
             <div class="opt-note">A branch glyph can't be remapped to show its real direction, so in XZ/YZ the <b>| _ m</b> tiles that act along a different axis than the glyph suggests are drawn inverted. XZ: <b>| m</b> (| runs into the screen, m runs up/down). YZ: <b>| _ m</b> (| runs across, _ runs into the screen, m runs up/down). <b>_</b> in XZ still runs across, so it is left alone. Display only.</div>
             </div>
             <div class="ref-section">
-              <div class="ref-title">Saving</div>
-              <label class="opt-row" style="cursor:pointer;gap:8px">
-                <input type="checkbox" id="chkAskSave" style="cursor:pointer;accent-color:var(--accent)"/>
-                <span class="opt-label" style="min-width:unset">Ask where to save .b98 / .tf126</span>
-              </label>
-              <div class="opt-note" id="saveNote"></div>
-              <label class="opt-row" style="cursor:pointer;gap:8px">
-                <input type="checkbox" id="chkGzSave" style="cursor:pointer;accent-color:var(--accent)"/>
-                <span class="opt-label" style="min-width:unset">Compress .tf126 (gzip)</span>
-              </label>
-              <div class="opt-note">Off saves the same JSON as plain text: much bigger, but readable and easy to diff. Either kind opens.</div>
-              <div id="saveDirRow" style="display:none;align-items:center;gap:4px;padding-bottom:6px">
-                <button id="btnSaveDir" class="small" title="Pick the folder the save dialog starts in">Default folder…</button>
-                <button id="btnSaveDirClear" class="small" title="Forget the default folder">✕</button>
-                <span id="saveDirName" class="opt-note" style="padding:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>
-              </div>
-            </div>
-            <div class="ref-section">
              <div class="ref-title">Input</div>
             <label class="opt-row" style="cursor:pointer;gap:8px">
               <input type="checkbox" id="chkPointerLock" style="cursor:pointer;accent-color:var(--accent)"/>
@@ -538,15 +524,37 @@ canvas.bpcanvas{display:block;margin:3px 0;border:1px solid var(--border);max-he
         <div class="rpanel closed" id="panel-files" style="width:270px">
           <div class="phdr">📁 Files
             <span style="display:flex;gap:3px;margin-left:auto">
-              <button class="small" id="btnFsAdd" title="Add files to the store">＋</button>
-              <button class="small" id="btnFsFolder" title="Add a folder: every file in it, skipping hidden files and node_modules">📂</button>
-              <button class="small danger" id="btnFsClear" title="Remove every file from the store">🗑</button>
               <button class="small" title="Close panel" onclick="togglePanel('files')">✕</button>
             </span>
           </div>
           <input id="fsFileInput" type="file" multiple style="display:none"/>
           <input id="fsDirInput" type="file" webkitdirectory multiple style="display:none"/>
           <div id="filescontent">
+            <div class="ref-section">
+              <div class="ref-title">Saving</div>
+              <label class="opt-row" style="cursor:pointer;gap:8px">
+                <input type="checkbox" id="chkAskSave" style="cursor:pointer;accent-color:var(--accent)"/>
+                <span class="opt-label" style="min-width:unset">Ask where to save .b98 / .tf126</span>
+              </label>
+              <div class="opt-note" id="saveNote"></div>
+              <label class="opt-row" style="cursor:pointer;gap:8px">
+                <input type="checkbox" id="chkGzSave" style="cursor:pointer;accent-color:var(--accent)"/>
+                <span class="opt-label" style="min-width:unset">Compress .tf126 (gzip)</span>
+              </label>
+              <div class="opt-note">Off saves the same JSON as plain text: much bigger, but readable and easy to diff. Either kind opens.</div>
+              <div id="saveDirRow" style="display:none;align-items:center;gap:4px;padding-bottom:6px">
+                <button id="btnSaveDir" class="small" title="Pick the folder the save dialog starts in">Default folder…</button>
+                <button id="btnSaveDirClear" class="small" title="Forget the default folder">Clear</button>
+                <span id="saveDirName" class="opt-note" style="padding:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>
+              </div>
+            </div>
+            <div class="fs-divider"></div>
+            <div class="ref-title">Files for i and o</div>
+            <div class="fs-actions">
+              <button class="small" id="btnFsAdd" title="Add files to the store">Add files</button>
+              <button class="small" id="btnFsFolder" title="Add a folder: every file in it, skipping hidden files and node_modules">Add folder</button>
+              <button class="small danger" id="btnFsClear" title="Remove every file from the store">Remove all</button>
+            </div>
             <div class="opt-note" id="fsStatus"></div>
             <div id="fsBanner"></div>
             <div id="fsDrop" class="fs-drop">Drop files or a folder here</div>
@@ -646,7 +654,7 @@ canvas.bpcanvas{display:block;margin:3px 0;border:1px solid var(--border);max-he
   <div id="traceViewerHdr">
     <span id="traceViewerTitle">Trace — IP #0</span>
     <button class="small" id="btnTraceDump" title="Export trace">💾 Dump</button>
-    <button class="small" id="btnTraceClear" title="Clear this IP's trace log">🗑</button>
+    <button class="small" id="btnTraceClear" title="Clear this IP's trace log">Clear</button>
     <button class="small" id="btnTraceClose">✕</button>
   </div>
   <div id="traceTable"><table>
