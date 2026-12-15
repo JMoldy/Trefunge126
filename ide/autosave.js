@@ -29,7 +29,7 @@ function autosaveSerialize(){
   _saveTab(activeTabIdx);
   const tabData=tabs.map(t=>({
     name:t.name,
-    cells:[...t.editSpace.data.entries()].map(([k,v])=>{const parts=k.split('|').map(Number);return{x:parts[0],y:parts[1],z:parts[2]??0,v};}),
+    ...(({origin,grid,extra})=>({origin,grid,extra}))(t.editSpace.saveObject()),   // the cells, in the same grid layout as a .tf126 (about 20x smaller than one object per cell)
     vx:t.vx,vy:t.vy,vz:t.vz,
     cursorX:t.cursorX,cursorY:t.cursorY,cursorZ:t.cursorZ,
     annotations:[...t.annotations.entries()].map(([k,a])=>{const[x,y,z=0]=k.split(',').map(Number);return{x,y,z,...a};}),
@@ -52,7 +52,7 @@ function autosaveSerialize(){
       opts:{open:panels.opts.open,width:panels.opts.width},
     },
   };
-  return JSON.stringify({format:'trefunge98_autosave',v:1,saved:Date.now(),tabs:tabData,shared});
+  return JSON.stringify({format:'trefunge98_autosave',v:2,saved:Date.now(),tabs:tabData,shared});
 }
 
 function autosaveRestore(json){
@@ -81,7 +81,7 @@ function autosaveRestore(json){
   // Restore tabs
   tabs=tabData.map(td=>{
     const t=new Tab(td.name);
-    if(td.cells)td.cells.forEach(({x,y,z,v})=>t.editSpace.set(x,y,z,v));
+    t.editSpace.loadSaveObject(td);   // grid + extra; an autosave from before has a cells list instead, which this reads too
     t.vx=td.vx??0;t.vy=td.vy??0;t.vz=td.vz??0;
     t.cursorX=td.cursorX??null;t.cursorY=td.cursorY??null;t.cursorZ=td.cursorZ??null;
     if(td.annotations)td.annotations.forEach(a=>t.annotations.set(`${a.x},${a.y},${a.z??0}`,noteFromJSON(a)));
