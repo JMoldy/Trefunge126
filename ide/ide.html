@@ -295,8 +295,6 @@ canvas.bpcanvas{display:block;margin:3px 0;border:1px solid var(--border);max-he
     <button id="btnAuto" class="small">AUTO</button>
     <div class="sep"></div>
     <span id="edittools" style="display:flex;gap:4px;align-items:center">
-      <button id="btnLoad">⬇ Load</button>
-      <input id="fileInput" type="file" accept=".b98,.tf126,.txt" style="display:none"/>
       <span id="clearwrap" style="display:flex;gap:3px;align-items:center">
         <button id="btnClear" class="danger">🗑 Clear</button>
         <span id="clearconfirm">
@@ -305,8 +303,6 @@ canvas.bpcanvas{display:block;margin:3px 0;border:1px solid var(--border);max-he
           <button id="btnClearNo" class="small">No</button>
         </span>
       </span>
-      <button id="btnExportB98" title="Plain program text. Cells that are not printable characters (plain numbers) are saved as spaces.">⬆ .b98</button>
-      <button id="btnExportJSON" title="Full save: every cell value, annotations, and the options it was run under (dimensions, negative coordinates). Compressed (gzip) unless you turn that off in Options > Saving; the text inside is JSON with one grid row per line.">⬆ .tf126</button>
     </span>
     <span id="statustext">tick:0 | ips:0</span>
   </div>
@@ -531,7 +527,14 @@ canvas.bpcanvas{display:block;margin:3px 0;border:1px solid var(--border);max-he
           <input id="fsDirInput" type="file" webkitdirectory multiple style="display:none"/>
           <div id="filescontent">
             <div class="ref-section">
-              <div class="ref-title">Saving</div>
+              <div class="ref-title">Program</div>
+              <div class="fs-actions">
+                <button class="small" id="btnLoad" title="Open a .tf126, .b98 or text file into the editor. Only in Edit mode.">Load</button>
+                <button class="small" id="btnExportB98" title="Plain program text. Cells that are not printable characters (plain numbers) are saved as spaces.">Save .b98</button>
+                <button class="small" id="btnExportJSON" title="Full save: every cell value, annotations, and the options it was run under (dimensions, negative coordinates). Compressed (gzip) unless you turn that off below; the text inside is JSON with one grid row per line.">Save .tf126</button>
+                <input id="fileInput" type="file" accept=".b98,.tf126,.txt" style="display:none"/>
+              </div>
+              <div class="opt-note">.tf126 keeps everything: every cell value, notes, and the options it was run under. .b98 is plain program text; cells that are not printable characters are saved as spaces.</div>
               <label class="opt-row" style="cursor:pointer;gap:8px">
                 <input type="checkbox" id="chkAskSave" style="cursor:pointer;accent-color:var(--accent)"/>
                 <span class="opt-label" style="min-width:unset">Ask where to save .b98 / .tf126</span>
