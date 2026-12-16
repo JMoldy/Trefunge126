@@ -93,6 +93,7 @@ function renderTopbar(){
   const st=document.getElementById('statustext');const ips=appMode==='run'&&interp?interp.ips:[];
   st.textContent=`tick:${interp?interp.tick:0} | ips:${ips.length}`;if(interp&&interp.halted)st.innerHTML+=` <span style="color:var(--out-color)">HALTED</span>`;
   document.getElementById('edittools').style.display=appMode==='edit'?'flex':'none';
+  document.getElementById('btnLoad').disabled=appMode!=='edit';   // Load sits in the Files tab now, so it is no longer hidden with the edit tools
 }
 function renderNav(){
   const _a=viewAxes(),_o=_anchor();
