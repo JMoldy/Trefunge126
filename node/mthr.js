@@ -148,6 +148,7 @@ class MthrEngine {
     this.needResync = true; this.pending.length = 0;
     const eng = this, proto = Object.getPrototypeOf(S), baseSet = proto.set, baseLoad = proto.load;
     S.set = function (x, y, z, v) {
+      if (this._oob(x, y, z)) { baseSet.call(this, x, y, z, v); return; }   // out of range: the real set() records the fault
       const nv = v | 0, old = this.data.get(this._k(x, y, z));
       if (old === undefined ? nv === 32 : old === nv) return;
       if (eng.inTick) {

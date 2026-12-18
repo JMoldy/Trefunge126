@@ -536,7 +536,7 @@ class Interpreter{
 
   // Reset to initial state: one IP at origin facing east, tick=0, output cleared.
   // Does NOT clear funge-space — load code before calling init().
-  init(){_uid=0;this.ips=[new IP()];this.deadIps=[];this.tick=0;this.halted=false;this.output='';}
+  init(){_uid=0;this.ips=[new IP()];this.deadIps=[];this.tick=0;this.halted=false;this.output='';if(this.space)this.space.fault=null;}
   // Wrap ip position to stay inside funge-space bounds after a move.
   //
   // Funge-98 wrapping rule: if an IP steps outside the bounding box,
@@ -593,17 +593,9 @@ class Interpreter{
     const z0=an?b.z0:Math.max(0,b.z0), z1=b.z1;
 
     // Inline wrap helper (same logic as _wrap, inlined to avoid repeated bounds lookup)
-    const w=(ip)=>{
-      if(ip.x>=x0&&ip.x<=x1&&ip.y>=y0&&ip.y<=y1&&ip.z>=z0&&ip.z<=z1)return;
-      if(ip.dy===0&&ip.dz===0){const s=x1-x0+1;ip.x=x0+((ip.x-x0)%s+s)%s;return;}
-      if(ip.dx===0&&ip.dz===0){const s=y1-y0+1;ip.y=y0+((ip.y-y0)%s+s)%s;return;}
-      if(ip.dx===0&&ip.dy===0){const s=z1-z0+1;ip.z=z0+((ip.z-z0)%s+s)%s;return;}
-      ip.x-=ip.dx;ip.y-=ip.dy;ip.z-=ip.dz;
-      let g=0;while(g++<1e6){const nx=ip.x-ip.dx,ny=ip.y-ip.dy,nz=ip.z-ip.dz;if(nx<x0||nx>x1||ny<y0||ny>y1||nz<z0||nz>z1)break;ip.x=nx;ip.y=ny;ip.z=nz;}
-    };
 
     // Step forward one cell
-    ip.x+=ip.dx;ip.y+=ip.dy;ip.z+=ip.dz;w(ip);
+    ip.x+=ip.dx;ip.y+=ip.dy;ip.z+=ip.dz;this._wrapB(ip,x0,x1,y0,y1,z0,z1);
 
     // In string mode stop here — the next char is always the next instruction
     if(ip.stringMode)return;
@@ -620,15 +612,25 @@ class Interpreter{
       const c=S.get(ip.x,ip.y,ip.z);
       if(c===32){
         // Space: keep moving
-        ip.x+=ip.dx;ip.y+=ip.dy;ip.z+=ip.dz;w(ip);
+        ip.x+=ip.dx;ip.y+=ip.dy;ip.z+=ip.dz;this._wrapB(ip,x0,x1,y0,y1,z0,z1);
       } else if(c===59){
         // Opening ;: advance until we hit the closing ;, then one more step past it
         let g2=0;
-        do{ip.x+=ip.dx;ip.y+=ip.dy;ip.z+=ip.dz;w(ip);if(g2++>1e5)break;}
+        do{ip.x+=ip.dx;ip.y+=ip.dy;ip.z+=ip.dz;this._wrapB(ip,x0,x1,y0,y1,z0,z1);if(g2++>1e5)break;}
         while(S.get(ip.x,ip.y,ip.z)!==59);
-        ip.x+=ip.dx;ip.y+=ip.dy;ip.z+=ip.dz;w(ip);
+        ip.x+=ip.dx;ip.y+=ip.dy;ip.z+=ip.dz;this._wrapB(ip,x0,x1,y0,y1,z0,z1);
       } else break; // Found a real instruction
     }
+  }
+  // Wrap ip back into the box x0..x1,y0..y1,z0..z1 along its own ray (the Funge-98 wrapping rule). A method, not a
+  // closure made on every tick: _advance runs once per IP per tick and the closure was pure garbage.
+  _wrapB(ip,x0,x1,y0,y1,z0,z1){
+    if(ip.x>=x0&&ip.x<=x1&&ip.y>=y0&&ip.y<=y1&&ip.z>=z0&&ip.z<=z1)return;
+    if(ip.dy===0&&ip.dz===0){const s=x1-x0+1;ip.x=x0+((ip.x-x0)%s+s)%s;return;}
+    if(ip.dx===0&&ip.dz===0){const s=y1-y0+1;ip.y=y0+((ip.y-y0)%s+s)%s;return;}
+    if(ip.dx===0&&ip.dy===0){const s=z1-z0+1;ip.z=z0+((ip.z-z0)%s+s)%s;return;}
+    ip.x-=ip.dx;ip.y-=ip.dy;ip.z-=ip.dz;
+    let g=0;while(g++<1e6){const nx=ip.x-ip.dx,ny=ip.y-ip.dy,nz=ip.z-ip.dz;if(nx<x0||nx>x1||ny<y0||ny>y1||nz<z0||nz>z1)break;ip.x=nx;ip.y=ny;ip.z=nz;}
   }
   // Instructions that cause direction change: classify cause
   static _dirCause(c){
@@ -908,8 +910,20 @@ class Interpreter{
     // ── Phase 3: Collect ─────────────────────────────────────
     this.ips=next;
 
+    // A read or write outside the 32-bit coordinate range (see FungeSpace.get) ends the program at the end of the tick.
+    if(this.space.fault)this._rangeHalt();
+
     // If all IPs are dead and nothing explicitly halted (via q), halt now.
     if(!next.length&&!this.halted){this.halted=true;if(this.onHalt)this.onHalt(0);}
+  }
+  // The program touched a cell outside the 32-bit coordinate range (FungeSpace.fault). The read gave a space and the
+  // write was ignored, so nothing was changed; say so on the output and stop. Exit code 3 (q's own code if it ended this tick).
+  _rangeHalt(){
+    const f=this.space.fault;this.space.fault=null;
+    const o=this.output,pre=o&&o[o.length-1]!=='\n'?'\n':'';
+    const at=this.dims>=3||f.z?`${f.x}, ${f.y}, ${f.z}`:`${f.x}, ${f.y}`;
+    this.emit(`${pre}Illegal ${f.op} at (${at}): coordinate outside -2147483648..2147483647. Program stopped.\n`);
+    if(!this.halted){this.halted=true;this.ips.forEach(p=>p.alive=false);if(this.onHalt)this.onHalt(3);}
   }
   // Append s to output and notify UI
   emit(s){this.output+=s;if(this.onOut)this.onOut(s);}
