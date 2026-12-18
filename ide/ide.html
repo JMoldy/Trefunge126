@@ -224,6 +224,8 @@ canvas.bpcanvas{display:block;margin:3px 0;border:1px solid var(--border);max-he
 /* In-line note boxes */
 #noteModal{display:none}
 #noteModal.open{display:flex}
+#initModal{display:none}
+#initModal.open{display:flex}
 .note-color-swatch.active{border-color:var(--text) !important}
 .note-color-swatch:hover{opacity:0.8}
 #ctxmenu{display:none;position:fixed;z-index:9999;background:var(--bg1);border:1px solid var(--border);
@@ -639,6 +641,8 @@ canvas.bpcanvas{display:block;margin:3px 0;border:1px solid var(--border);max-he
       <div class="note-color-swatch" data-color="#33cccc" title="Todo"       style="width:18px;height:18px;border-radius:3px;background:#33cccc;cursor:pointer;border:2px solid transparent"></div>
       <div class="note-color-swatch" data-color="#888899" title="Dead"       style="width:18px;height:18px;border-radius:3px;background:#888899;cursor:pointer;border:2px solid transparent"></div>
     </div>
+    <label style="display:flex;align-items:center;gap:6px;font-size:0.78em;color:var(--text-dim);cursor:pointer" title="Copying a selection takes this note along, and pasting writes it back"><input type="checkbox" id="noteCpChk"><span>Copy/paste sensitive</span></label>
+    <label style="display:flex;align-items:center;gap:6px;font-size:0.78em;color:var(--text-dim);cursor:pointer" title="Kept when the clipboard is saved to a blueprint (needs copy/paste sensitive to be copied at all)"><input type="checkbox" id="noteBpChk"><span>Blueprint sensitive</span></label>
     <label id="noteAreaRow" style="display:none;align-items:center;gap:6px;font-size:0.78em;color:var(--text-dim);cursor:pointer"><input type="checkbox" id="noteAreaChk"><span id="noteAreaTxt"></span></label>
     <div style="display:flex;gap:6px;justify-content:flex-end">
       <button id="btnNoteDelete" class="small danger">Delete</button>
@@ -668,6 +672,18 @@ canvas.bpcanvas{display:block;margin:3px 0;border:1px solid var(--border);max-he
   </table></div>
 </div>
 
+<div id="initModal" style="position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:9500;align-items:center;justify-content:center">
+  <div style="background:var(--bg1);border:1px solid var(--border);border-radius:var(--btn-radius,3px);padding:14px;width:380px;max-width:92vw;display:flex;flex-direction:column;gap:8px">
+    <div style="font-size:0.82em;font-weight:bold;color:var(--text-dim)">Initial values</div>
+    <div style="font-size:0.75em;color:var(--text-muted)">One character, or #65 for a number. Leave a box as it is to use the blueprint's own value.</div>
+    <div id="initList" style="display:flex;flex-direction:column;gap:6px;max-height:50vh;overflow:auto"></div>
+    <div style="display:flex;gap:6px;justify-content:flex-end">
+      <button id="btnInitCancel" class="small">Cancel</button>
+      <button id="btnInitOK" class="small">Paste</button>
+    </div>
+  </div>
+</div>
+
 <div id="bpConfig">
   <h4 id="bpConfigTitle">Breakpoint @ 0,0,0</h4>
   <div class="bpcfg-section">CONDITIONS (all must match if set)</div>
@@ -694,6 +710,9 @@ canvas.bpcanvas{display:block;margin:3px 0;border:1px solid var(--border);max-he
   <label><input type="checkbox" id="bpActInject"> Inject stack (CSV, pushed L→R):
     <input type="text" id="bpInjectVals" placeholder="1,2,3" style="width:120px">
   </label>
+  <div class="bpcfg-section">BLUEPRINTS</div>
+  <label title="Copying a selection takes this breakpoint along, and pasting recreates it"><input type="checkbox" id="bpCpChk"> Copy/paste sensitive</label>
+  <label title="Kept when the clipboard is saved to a blueprint"><input type="checkbox" id="bpBpChk"> Blueprint sensitive</label>
   <div style="display:flex;gap:5px;margin-top:8px">
     <button class="small danger" id="btnBpDelete">Delete</button>
     <button class="small" id="btnBpDisable">Disable</button>

@@ -121,9 +121,9 @@ function updateUndoButtons(){
   if(u)u.disabled=undoPtr<0;
   if(r)r.disabled=undoPtr>=undoStack.length-1;
 }
-function _pushToStack(deltas){
+function _pushToStack(deltas,meta){
   undoStack.splice(undoPtr+1);
-  undoStack.push({deltas});
+  undoStack.push(meta?{deltas,meta}:{deltas});
   if(undoStack.length>UNDO_LIMIT)undoStack.shift();
   undoPtr=undoStack.length-1;
   updateUndoButtons();
@@ -176,8 +176,9 @@ function undoableLoad(text,dims){undoableReplace(()=>editSpace.load(text,dims));
 function doUndo(){
   _flushBurst();
   if(undoPtr<0)return;
-  const{deltas}=undoStack[undoPtr];
+  const{deltas,meta}=undoStack[undoPtr];
   deltas.slice().reverse().forEach(d=>editSpace.set(d.x,d.y,d.z,d.from));
+  _applyMeta(meta,true);
   undoPtr--;
   updateUndoButtons();refresh();
 }
@@ -185,8 +186,9 @@ function doRedo(){
   _flushBurst();
   if(undoPtr>=undoStack.length-1)return;
   undoPtr++;
-  const{deltas}=undoStack[undoPtr];
+  const{deltas,meta}=undoStack[undoPtr];
   deltas.forEach(d=>editSpace.set(d.x,d.y,d.z,d.to));
+  _applyMeta(meta,false);
   updateUndoButtons();refresh();
 }
 let interp=null,execMode='idle',itvId=null,appMode='edit',speed=8,runReset=true;
@@ -253,6 +255,7 @@ function noteAt(x,y,z){
 // A note from saved JSON ({x,y,z,note,color,area?}). Files from before areas, or with a bad area, give a single-cell note.
 function noteFromJSON(a){
   const n={note:a.note||'',color:a.color||'#44cc88'};
+  if(a.cp)n.cp=true;if(a.bps)n.bps=true;
   if(Array.isArray(a.area)){
     const rs=[];
     for(const q of a.area){
@@ -264,6 +267,95 @@ function noteFromJSON(a){
     if(rs.length)n.area=rs;
   }
   return n;
+}
+
+/* ═══ BLUEPRINT-SENSITIVE CELLS AND CLIPBOARD METADATA ═════════
+   Where things live (a code map for later edits; see also docs/NOTES.md):
+   - cellFlags  "x,y,z" → 'both' | 'mirror' | 'init'   per tab, saved in .tf126 ("cellflags") and autosave
+       both   the glyph follows rotation and mirroring (BS_TABLE)      mirror  mirroring only
+       init   an initial value: blank in the blueprint, filled in by a dialog on paste (openInitDialog, ui.js)
+   - notes carry cp (copy/paste sensitive) and bps (blueprint sensitive); breakpoints carry the same two fields
+   - clipboard / blueprint cell: {dx,dy,dz,code|null, bs?, label?, note?:{note,color,area?,cp,bps}, bp?:{cond,act,enabled,cp,bps}}
+       code null = copy no cell value (the cell was blank), only the metadata. note.area rects are relative to the block's corner.
+   - copy: copySelection (traceviewer.js)   cut: cutSelection (same file; also removes the copied metadata and every cell flag)   paste: pasteCellsAsk → pasteCells (traceviewer.js)   save to blueprint: cloneClipCells(…,true)
+   - rotate/mirror a clipboard or blueprint: bpXform (here), called from rotateBP/flipBP/rotateClip/flipClip (ui.js)
+   - undo: an undo entry may carry meta (notes, flags, breakpoints changed by a paste), applied by _applyMeta */
+let cellFlags=new Map();
+const BS_RULE_TEXT={both:'Rotates + mirrors',mirror:'Mirrors only',init:'Initial value'};
+// Glyph changes per operation. cw/ccw = rotate on screen (y points down), fx = mirror left-right, fy = mirror up-down.
+// [ and ] turn left/right, so any mirror swaps them; rotating a block leaves them alone.
+// ({ } and ( ) are not here: they begin/end a stack block and load/unload a fingerprint, not directions.)
+const BS_TABLE=(()=>{
+  const t={cw:new Map(),ccw:new Map(),fx:new Map(),fy:new Map()};
+  const g=s=>s.charCodeAt(0);
+  const pair=(m,a,b)=>{m.set(g(a),g(b));m.set(g(b),g(a));};
+  const cyc=(m,s)=>{for(let i=0;i<s.length;i++)m.set(g(s[i]),g(s[(i+1)%s.length]));};
+  cyc(t.cw,'>v<^');cyc(t.ccw,'>^<v');
+  pair(t.cw,'_','|');pair(t.ccw,'_','|');
+  pair(t.fx,'<','>');pair(t.fy,'^','v');
+  pair(t.fx,'[',']');pair(t.fy,'[',']');
+  return t;
+})();
+function bsMap(code,rule,op){
+  if(code==null||rule==='init')return code;
+  if((op==='cw'||op==='ccw')&&rule!=='both')return code;
+  const m=BS_TABLE[op].get(code);return m===undefined?code:m;
+}
+// Move a block's cells to start at (0,0,0) again, and its note-area rectangles with them.
+function bpNormalize(cells){
+  if(!cells.length)return;
+  const mx=Math.min(...cells.map(c=>c.dx)),my=Math.min(...cells.map(c=>c.dy)),mz=Math.min(...cells.map(c=>c.dz));
+  for(const c of cells){
+    c.dx-=mx;c.dy-=my;c.dz-=mz;
+    if(c.note&&c.note.area)for(const r of c.note.area){r[0]-=mx;r[1]-=my;r[2]-=mz;}
+  }
+}
+// One rotate or mirror of a clipboard/blueprint cell list: positions, flagged cell values, note areas, then re-normalise.
+// op: 'cw' | 'ccw' | 'fx' | 'fy'. Rotation is on screen (y points down), so a '>' flagged "both" becomes 'v' on 'cw'.
+function bpXform(cells,op){
+  const P={cw:(x,y)=>[-y,x],ccw:(x,y)=>[y,-x],fx:(x,y)=>[-x,y],fy:(x,y)=>[x,-y]}[op];
+  const R=r=>{
+    const a=P(r[0],r[1]),b=P(r[0]+r[3]-1,r[1]+r[4]-1);
+    return[Math.min(a[0],b[0]),Math.min(a[1],b[1]),r[2],Math.abs(a[0]-b[0])+1,Math.abs(a[1]-b[1])+1];
+  };
+  for(const c of cells){
+    const p=P(c.dx,c.dy);c.dx=p[0];c.dy=p[1];
+    if(c.bs)c.code=bsMap(c.code,c.bs,op);
+    if(c.note&&c.note.area)c.note.area=c.note.area.map(R);
+  }
+  bpNormalize(cells);
+}
+// A deep copy of clipboard cells. toBlueprint=true keeps only the metadata flagged blueprint sensitive
+// (cell flags and initial-value labels always stay) and drops cells left with nothing.
+function cloneClipCells(cells,toBlueprint){
+  const out=[];
+  for(const c of cells){
+    const n={dx:c.dx,dy:c.dy,dz:c.dz,code:c.code===undefined?null:c.code};
+    if(c.bs)n.bs=c.bs;
+    if(c.label)n.label=c.label;
+    if(c.note&&(!toBlueprint||c.note.bps)){n.note={...c.note};if(c.note.area)n.note.area=c.note.area.map(r=>r.slice());}
+    if(c.bp&&(!toBlueprint||c.bp.bps))n.bp=JSON.parse(JSON.stringify(c.bp));
+    if(n.code!==null||n.bs||n.note||n.bp)out.push(n);
+  }
+  return out;
+}
+function cellFlagsToJSON(m){return[...m.entries()].map(([k,r])=>{const[x,y,z=0]=k.split(',').map(Number);return{x,y,z,r};});}
+function cellFlagsFromJSON(list){
+  const m=new Map();
+  if(Array.isArray(list))for(const a of list)if(a&&Number.isInteger(a.x)&&Number.isInteger(a.y)&&(a.r==='both'||a.r==='mirror'||a.r==='init'))m.set(`${a.x},${a.y},${a.z|0}`,a.r);
+  return m;
+}
+function _syncBps(){if(interp)interp.breakpoints=breakpoints.filter(b=>b.enabled).map(b=>({...b}));}
+// Undo/redo of the notes, cell flags and breakpoints a paste changed. meta={an:[[key,from,to]],cf:[[key,from,to]],bpDel:[bp],bpAdd:[bp]}
+function _applyMeta(meta,undo){
+  if(!meta)return;
+  const put=(m,k,v)=>{if(v===undefined)m.delete(k);else m.set(k,v);};
+  for(const[k,from,to] of meta.an)put(annotations,k,undo?from:to);
+  for(const[k,from,to] of meta.cf)put(cellFlags,k,undo?from:to);
+  const rm=undo?meta.bpAdd:meta.bpDel,ad=undo?meta.bpDel:meta.bpAdd;
+  for(const b of rm){const i=breakpoints.indexOf(b);if(i>=0)breakpoints.splice(i,1);}
+  for(const b of ad)if(!breakpoints.includes(b))breakpoints.push(b);
+  _syncBps();
 }
 
 /* ═══════════════════════════════════════════════════════════
@@ -280,7 +372,7 @@ class Tab{
     this.cursorX=null;this.cursorY=null;this.cursorZ=null;
     this.vx=0;this.vy=0;this.vz=0;
     this.selSet=new Set();
-    this.annotations=new Map();
+    this.annotations=new Map();this.cellFlags=new Map();
     this.undoStack=[];this.undoPtr=-1;this._pendingDeltas=null;
     this.findChar=null;this.findMatches=[];this.findIdx=0;
     this.breakpoints=[];this._bpNextId=0;
@@ -301,7 +393,7 @@ function _saveTab(i){
   t.cursorX=cursorX;t.cursorY=cursorY;t.cursorZ=cursorZ;
   t.vx=vx;t.vy=vy;t.vz=vz;
   t.selSet=selSet;
-  t.annotations=annotations;
+  t.annotations=annotations;t.cellFlags=cellFlags;
   t.undoStack=undoStack;t.undoPtr=undoPtr;t._pendingDeltas=_pendingDeltas;
   t.findChar=findChar;t.findMatches=findMatches;t.findIdx=findIdx;
   t.breakpoints=breakpoints;t._bpNextId=_bpNextId;
@@ -317,7 +409,7 @@ function _loadTab(i){
   vx=t.vx;vy=t.vy;vz=t.vz;
   enforceDims();
   selSet=t.selSet;
-  annotations=t.annotations;
+  annotations=t.annotations;cellFlags=t.cellFlags;
   undoStack=t.undoStack;undoPtr=t.undoPtr;_pendingDeltas=t._pendingDeltas;_burstTimer=null;
   findChar=t.findChar;findMatches=t.findMatches;findIdx=t.findIdx;
   breakpoints=t.breakpoints;_bpNextId=t._bpNextId;
@@ -347,7 +439,7 @@ function newTab(){
   // Prime globals from new tab
   editSpace=t.editSpace;interp=null;execMode='idle';appMode='edit';
   cursorX=null;cursorY=null;cursorZ=null;vx=0;vy=0;vz=0;
-  selSet=new Set();annotations=new Map();undoStack=[];undoPtr=-1;_pendingDeltas=null;_burstTimer=null;
+  selSet=new Set();annotations=new Map();cellFlags=new Map();undoStack=[];undoPtr=-1;_pendingDeltas=null;_burstTimer=null;
   findChar=null;findMatches=[];findIdx=0;
   breakpoints=[];_bpNextId=0;traceGlobal=false;_lastOutputLen=0;
   document.getElementById('inline').value='';

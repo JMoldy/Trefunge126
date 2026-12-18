@@ -271,6 +271,12 @@ function drawGrid(){
       // Breakpoint marker
       const hasBp=breakpoints.some(bp=>bp.x===x&&bp.y===y&&bp.z===z&&bp.enabled);
       if(hasBp){ctx.fillStyle='rgba(255,60,60,0.85)';ctx.beginPath();ctx.arc(px+sx+5,py+sy+CELL-5,3.5,0,Math.PI*2);ctx.fill();}
+      // Blueprint Sensitive cell: green outline (dashed for an initial value). See the code map in app-state.js.
+      const bsr=cellFlags.size?cellFlags.get(`${x},${y},${z}`):undefined;
+      if(bsr){
+        if(bsr==='init'){ctx.fillStyle='rgba(60,200,90,0.16)';ctx.fillRect(px+sx+1,py+sy+1,CELL-2,CELL-2);ctx.setLineDash([3,2]);}
+        ctx.strokeStyle='rgba(60,210,100,0.95)';ctx.lineWidth=2;ctx.strokeRect(px+sx+1.5,py+sy+1.5,CELL-3,CELL-3);ctx.lineWidth=1;ctx.setLineDash([]);
+      }
       const hasNote=annotations.has(`${x},${y},${z}`);
       if(hasNote){const nc=annotations.get(`${x},${y},${z}`).color;ctx.fillStyle=nc;ctx.beginPath();ctx.moveTo(px+sx+CELL-6,py+sy+1);ctx.lineTo(px+sx+CELL-1,py+sy+1);ctx.lineTo(px+sx+CELL-1,py+sy+6);ctx.closePath();ctx.fill();}
       // Current find match indicator
@@ -368,10 +374,18 @@ function showCtxMenu(e) {
     const bp=breakpoints.find(b=>b.x===cell.x&&b.y===cell.y&&b.z===cell.z);
     if(bp)openBpConfig(bp);
   });
+  // Blueprint Sensitive: with the cell inside a multi-cell selection, the choice applies to the whole selection.
+  {
+    const key=`${cell.x},${cell.y},${cell.z}`,keys=(selSet.size>1&&selSet.has(key))?[...selSet]:[key];
+    const rule=cellFlags.get(key),suffix=keys.length>1?`  (${keys.length} cells)`:'';
+    const setRule=r=>{for(const k of keys){if(r)cellFlags.set(k,r);else cellFlags.delete(k);}refresh();};
+    ctxItem((rule?'☑ ':'☐ ')+'Blueprint Sensitive'+suffix,()=>setRule(rule?null:'both'));
+    if(rule)for(const r of ['both','mirror','init'])ctxItem('      '+(rule===r?'● ':'○ ')+BS_RULE_TEXT[r],()=>setRule(r));
+  }
   if(selSet.size>1){
     ctxMenu.appendChild(Object.assign(document.createElement('hr'),{style:'border-color:var(--border);margin:3px 0'}));
     ctxItem('Copy Selection  Ctrl+C',()=>copySelection());
-    ctxItem('Cut Selection  Ctrl+X',()=>{copySelection();deleteSelection();});
+    ctxItem('Cut Selection  Ctrl+X',()=>cutSelection());
     ctxItem('Delete Selection  Del',()=>deleteSelection());
   }
   if(_clipboard){
@@ -537,7 +551,7 @@ document.addEventListener('keydown',e=>{
     // Undo/redo are performed by the global Ctrl+Z/Y handler in ui.js. Doing it here as well ran it twice per keypress.
     if((e.key==='z'&&!e.shiftKey)||e.key==='y'||e.key==='Z')return;
     if(e.key==='c'){copySelection();e.preventDefault();return;}
-    if(e.key==='x'){copySelection();deleteSelection();e.preventDefault();return;}
+    if(e.key==='x'){cutSelection();e.preventDefault();return;}
     if(e.key==='v'){pasteLastBlueprint();e.preventDefault();return;}
     if(e.key==='f'||e.key==='F'){openFindBar();e.preventDefault();return;}
     if((e.key==='b'||e.key==='B')&&!e.shiftKey){if(cursorX!==null)toggleBreakpoint(cursorX,cursorY,cursorZ);e.preventDefault();return;}

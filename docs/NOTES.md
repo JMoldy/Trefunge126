@@ -103,6 +103,48 @@ Benchmarks: the tight loop is `>1+v` over `^  <`; the p/g loop is `>1+:55p55g$v`
 new, since one run can be 10 to 30% off. The ratio is stable, the absolute numbers move with the machine.
 
 
+## Blueprint Sensitive cells and clipboard metadata (2026-12-18)
+
+What it does: a cell can be flagged Blueprint Sensitive (right-click menu, green outline), and notes and
+breakpoints carry two checkboxes. Copy, paste, rotate, mirror and "save to blueprint" all honour them.
+
+**Code map** (all in `ide/`; the comment block "BLUEPRINT-SENSITIVE CELLS AND CLIPBOARD METADATA" in
+`app-state.js` repeats the data shapes):
+
+| What | Where |
+|---|---|
+| Cell flags (`cellFlags`, one Map per tab), rule names (`BS_RULE_TEXT`) | `app-state.js`, in the block above `PROGRAM TABS`; the Tab class, `_saveTab`, `_loadTab`, `newTab` carry it |
+| Glyph rules (`BS_TABLE`, `bsMap`) | `app-state.js` |
+| Rotate / mirror (`bpXform`, `bpNormalize`) | `app-state.js`; called by `rotateBP`, `flipBP` and the clipboard's `rotateClip`, `flipClip` in `ui.js` (`renderBPs`) |
+| Copy into the clipboard (`copySelection`) | `traceviewer.js` |
+| Paste (`pasteCells`, `pasteCellsAsk`, `pasteLastBlueprint`) | `traceviewer.js`; the blueprint card's Paste button is in `renderBPs` (`ui.js`) |
+| Save clipboard to blueprint (`cloneClipCells(cells,true)`) | `app-state.js`; called from the `btnBPPasteOK` handler in `ui.js` |
+| Initial-value dialog (`openInitDialog`, `_initText`, `_initCode`) and `#initModal` | `ui.js` (next to the note editor) and `ide.html` |
+| Note checkboxes (`noteCpChk`, `noteBpChk`) | `openNoteEditor` and `btnNoteSave` in `ui.js`, markup in `ide.html` |
+| Breakpoint checkboxes (`bpCpChk`, `bpBpChk`) | `openBpConfig` and `saveBpConfig` in `ui.js`, markup in `ide.html` |
+| Right-click toggle and rule picker | `showCtxMenu` in `grid.js` |
+| Green outline (dashed for initial value) | the cell loop in `drawGrid`, `grid.js`, just before the note corner marker |
+| Blueprint preview marks (`bpPrevCell`) | `ui.js`, used by both panel previews and the hover popup |
+| Undo of pasted metadata (`_applyMeta`, `meta` on an undo entry) | `app-state.js`, `_pushToStack`, `doUndo`, `doRedo` |
+| Save formats | `.tf126`: `cellflags` list in `FungeSpace.saveText` (`core/funge-space.js`), written by `btnExportJSON`, read in `loadFileText` (`ui.js`). Autosave: `autosave.js`. Notes keep `cp` / `bps` through `noteFromJSON` |
+
+**Data**
+- `cellFlags`: `"x,y,z"` → `'both'` (glyph follows rotation and mirroring), `'mirror'` (mirroring only) or `'init'` (initial value).
+- Clipboard / blueprint cell: `{dx,dy,dz,code|null, bs?, label?, note?, bp?}`. `code:null` means "write no cell value on paste". A blank cell is only copied when it carries a flag, a copy-paste-sensitive note, or a copy-paste-sensitive breakpoint.
+- `note` is `{note,color,area?,cp,bps}`; `area` rectangles are relative to the block's corner, like `dx,dy,dz`, and move with it.
+- `cp` = taken by copy and written by paste. `bps` = kept when the clipboard is saved to a blueprint. A note with `bps` but no `cp` is never copied, so never reaches a blueprint.
+- Cell flags themselves always travel in a copy and always stay in a blueprint. An initial-value cell also carries its note text as `label` whatever the note's own flags are, because the dialog shows it.
+
+**Gotchas**
+- Notes are keyed by cell, so they follow their cell through every move for free. Only *values* need rules; that is all `bsMap` does.
+- Rotation is on screen and y points down, so clockwise is `(dx,dy) → (-dy,dx)`. The old `rotateBP` formula was the other way round (its "CW" button turned blocks counter-clockwise); fixed here.
+- Glyph table: arrows `> v < ^` cycle on rotation and swap on the matching mirror; `_` and `|` swap on rotation; `[ ]` swap on either mirror and ignore rotation (a mirror reverses left and right turns). `{ }` (begin/end block), `( )` (load/unload fingerprint), `/` (divide) and `\` (swap) are not in it: none is a direction. `h` and `l` are not in it either; transforms act in the XY plane only. To add a pair, edit `BS_TABLE`.
+- Cut (`cutSelection`, `traceviewer.js`) is a copy plus removal of what the copy took: cell values, every cell flag in the selection, and the notes and breakpoints marked copy-paste sensitive. Plain Copy leaves everything in place. Delete (the key or menu item) still clears cell values only and leaves notes, breakpoints and flags where they are. One undo step restores all of it.
+- Pasted notes and breakpoints overwrite what the target cell had; a pasted breakpoint replaces any breakpoint on that cell and gets a new id. One undo step covers cells, notes, flags and breakpoints.
+- Toggling a flag, editing a note and editing a breakpoint are not undoable (as before); only paste is.
+- Saving the clipboard to a blueprint now deep-copies the cells. Before, the blueprint shared the clipboard's cell list, so rotating one rotated the other.
+- The initial-value dialog takes one character, or `#65` for a number; an empty box keeps the blueprint's own value (nothing is written if it has none). Cancel pastes nothing.
+
 ## Working conventions (2026-12-16)
 
 - Source files are CRLF. Patches go on with `git am --keep-cr` (plain `git am` fails on CRLF; `git apply` works too).
