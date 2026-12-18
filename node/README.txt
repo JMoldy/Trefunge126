@@ -27,6 +27,8 @@ Input comes from the keyboard or a pipe, and output is printed as it is produced
     echo hello | node node\funge.js echo.b98
 
 The exit code is the number the program gave to q (0 if it ended with @).
+If the program reads or writes a cell outside the 32-bit coordinate range
+(-2147483648..2147483647) the runner prints a line saying so, and the exit code is 3.
 
 Mycology:   cd to the folder holding mycology.b98, then
     node <project>\node\funge.js --neg --dims 2 mycology.b98
