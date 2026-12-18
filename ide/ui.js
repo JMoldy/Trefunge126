@@ -61,7 +61,7 @@ function applySaveOptions(o){
   if(o.dims===1||o.dims===2||o.dims===3)setDims(o.dims);
 }
 function loadFileText(text){
-  try{if(text.trimStart().startsWith('{')){const obj=JSON.parse(text);if(FungeSpace.isSave(obj)){applySaveOptions(obj.options);undoableReplace(()=>{editSpace.data.clear();editSpace._b=null;editSpace.loadSaveObject(obj);});annotations=new Map();if(obj.annotations)obj.annotations.forEach(a=>annotations.set(`${a.x},${a.y},${a.z}`,noteFromJSON(a)));cellFlags=cellFlagsFromJSON(obj.cellflags);cursorX=null;selSet=new Set();refresh();return;}}}catch(e){}
+  try{if(text.trimStart().startsWith('{')){const obj=JSON.parse(text);if(FungeSpace.isSave(obj)){applySaveOptions(obj.options);undoableReplace(()=>{editSpace.data.clear();editSpace._b=null;editSpace.loadSaveObject(obj);});annotations=new Map();if(obj.annotations)obj.annotations.forEach(a=>annotations.set(`${a.x},${a.y},${a.z}`,noteFromJSON(a)));cellFlags=cellFlagsFromJSON(obj.cellflags);if(Array.isArray(obj.breakpoints)){breakpoints=breakpointsFromJSON(obj.breakpoints);_syncBps();}cursorX=null;selSet=new Set();refresh();return;}}}catch(e){}
   undoableLoad(text,fungeDims);cursorX=null;selSet=new Set();refresh();
 }
 
@@ -575,7 +575,7 @@ document.getElementById('btnClear').onclick=()=>{document.getElementById('btnCle
 document.getElementById('btnClearYes').onclick=()=>{undoableClear();cursorX=null;selSet=new Set();document.getElementById('btnClear').style.display='';document.getElementById('clearconfirm').style.display='none';refresh();};
 document.getElementById('btnClearNo').onclick=()=>{document.getElementById('btnClear').style.display='';document.getElementById('clearconfirm').style.display='none';};
 document.getElementById('btnExportB98').onclick=async()=>{const base=tabs[activeTabIdx].name.replace(/\.b98$/i,'').replace(/[\\/:*?"<>|]/g,'_');const fn=(SavePrefs.ask&&SavePrefs.canPick)?base+'.b98':prompt('Save as:',base+'.b98');if(fn&&await saveFile(editSpace.exportB98(),fn,'Befunge-98 source','text/plain'))_markExported();};
-document.getElementById('btnExportJSON').onclick=async()=>{const base=tabs[activeTabIdx].name.replace(/\.(tf126|json)$/i,'').replace(/[\\/:*?"<>|]/g,'_');const fn=(SavePrefs.ask&&SavePrefs.canPick)?base+'.tf126':prompt('Save as:',base+'.tf126');if(fn){const obj=editSpace.saveObject();obj.options={dims:fungeDims,negSpace};obj.annotations=[...annotations.entries()].map(([k,v])=>{const[x,y,z]=k.split(',').map(Number);return{x,y,z,...v};});obj.cellflags=cellFlagsToJSON(cellFlags);const text=FungeSpace.saveText(obj),gz=SavePrefs.gz;if(await(gz?saveFile(gzipBytes(text),fn,'Trefunge-98 save (gzip)','application/gzip'):saveFile(text,fn,'Trefunge-98 save (text)','text/plain')))_markExported();}};
+document.getElementById('btnExportJSON').onclick=async()=>{const base=tabs[activeTabIdx].name.replace(/\.(tf126|json)$/i,'').replace(/[\\/:*?"<>|]/g,'_');const fn=(SavePrefs.ask&&SavePrefs.canPick)?base+'.tf126':prompt('Save as:',base+'.tf126');if(fn){const obj=editSpace.saveObject();obj.options={dims:fungeDims,negSpace};obj.annotations=[...annotations.entries()].map(([k,v])=>{const[x,y,z]=k.split(',').map(Number);return{x,y,z,...v};});obj.cellflags=cellFlagsToJSON(cellFlags);obj.breakpoints=breakpointsToJSON(breakpoints);const text=FungeSpace.saveText(obj),gz=SavePrefs.gz;if(await(gz?saveFile(gzipBytes(text),fn,'Trefunge-98 save (gzip)','application/gzip'):saveFile(text,fn,'Trefunge-98 save (text)','text/plain')))_markExported();}};
 document.getElementById('btnZm').onclick=()=>{stepSlice(-1);refresh();};
 document.getElementById('btnZp').onclick=()=>{stepSlice(1);refresh();};
 document.getElementById('btnX10m').onclick=()=>{scrollView(-10,0);refresh();};
@@ -797,11 +797,16 @@ function openNoteEditor(x,y,z){
 // ── Initial-value dialog (pasting cells flagged "Initial value"; see the code map in app-state.js) ──
 // Text a box starts with for a cell value, and the value a box's text means (one character, or #n for a number).
 function _initText(code){return code==null||code===32?'':(code>32&&code<127)?String.fromCharCode(code):'#'+code;}
-function _initCode(s,def){
-  if(s==='')return def;
-  if(/^#-?\d+$/.test(s))return parseInt(s.slice(1),10);
-  return s.codePointAt(0);
+// What a box means. Empty: the blueprint's own value. One character: that character (so "5" is the character 5).
+// A number of two or more digits, or negative (65, -3): that value. #n: the value n, which is how to write a single
+// digit as a value (#5), or a value with no key to type. Anything else is refused (the box turns red).
+function _initParse(s,def){
+  if(s==='')return{ok:true,code:def};
+  const m=/^#(-?\d+)$/.exec(s),n=m?m[1]:/^(-\d+|\d{2,})$/.test(s)?s:null;
+  if(n!==null){const v=parseInt(n,10);return(v>=-2147483648&&v<=2147483647)?{ok:true,code:v}:{ok:false};}
+  return[...s].length===1?{ok:true,code:s.codePointAt(0)}:{ok:false};
 }
+function _initShow(code){return code==null?'nothing':code+(code>32&&code<127?'  ('+String.fromCharCode(code)+')':'');}
 let _initDone=null;
 function openInitDialog(cells,ox,oy,oz,done){
   const list=document.getElementById('initList');list.innerHTML='';
@@ -812,15 +817,23 @@ function openInitDialog(cells,ox,oy,oz,done){
     const where=document.createElement('span');where.style.cssText='color:var(--text-dim);white-space:nowrap';where.textContent=fmtCoord(ox+c.dx,oy+c.dy,oz+c.dz);
     const inp=document.createElement('input');inp.type='text';inp.value=_initText(c.code);inp.style.cssText='width:90px;background:var(--input-bg);border:1px solid var(--border);color:var(--text);font-family:monospace;padding:2px 4px;border-radius:3px';
     inp.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();document.getElementById('btnInitOK').click();}else if(e.key==='Escape'){e.preventDefault();document.getElementById('btnInitCancel').click();}e.stopPropagation();};
-    head.append(where,inp);
+    const show=document.createElement('span');show.style.cssText='color:var(--text-muted);font-size:0.9em;white-space:nowrap';
+    const upd=()=>{const r=_initParse(inp.value,c.code);inp.style.borderColor=r.ok?'':'#d44';show.textContent=r.ok?'= '+_initShow(r.code):'not a value';};
+    inp.oninput=upd;upd();
+    head.append(where,inp,show);
     const what=document.createElement('div');what.style.cssText='font-size:0.75em;color:var(--text-muted);white-space:pre-wrap';what.textContent=c.label||'(no note on this cell)';
     row.append(head,what);list.appendChild(row);boxes.push([c,inp]);
   });
-  _initDone=()=>{const vals=new Map();for(const[c,inp] of boxes)vals.set(c,_initCode(inp.value,c.code));done(vals);};
+  _initDone=()=>{
+    const vals=new Map();let bad=false;
+    for(const[c,inp] of boxes){const r=_initParse(inp.value,c.code);if(r.ok)vals.set(c,r.code);else{bad=true;inp.style.borderColor='#d44';}}
+    if(bad)return false;
+    done(vals);return true;
+  };
   document.getElementById('initModal').classList.add('open');
   setTimeout(()=>boxes[0][1].select(),50);
 }
-document.getElementById('btnInitOK').onclick=()=>{const d=_initDone;_initDone=null;document.getElementById('initModal').classList.remove('open');if(d)d();};
+document.getElementById('btnInitOK').onclick=()=>{const d=_initDone;if(!d||d()===false)return;_initDone=null;document.getElementById('initModal').classList.remove('open');};
 document.getElementById('btnInitCancel').onclick=()=>{_initDone=null;document.getElementById('initModal').classList.remove('open');};
 document.getElementById('initModal').addEventListener('mousedown',e=>{if(e.target===document.getElementById('initModal'))document.getElementById('btnInitCancel').click();});
 

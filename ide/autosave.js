@@ -89,6 +89,7 @@ function autosaveRestore(json){
     if(td.annotations)td.annotations.forEach(a=>t.annotations.set(`${a.x},${a.y},${a.z??0}`,noteFromJSON(a)));
     t.cellFlags=cellFlagsFromJSON(td.cellflags);
     t.breakpoints=td.breakpoints??[];
+    t._bpNextId=t.breakpoints.reduce((m,b)=>Math.max(m,(b.id??-1)+1),0);   // ids must not repeat after a reload
     t.traceGlobal=td.traceGlobal??false;
     t.inputLine=td.inputLine??'';
     t.outputText=td.outputText??'';

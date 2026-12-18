@@ -246,6 +246,7 @@ class FungeSpace{
     parts.push(list('extra',o.extra,c=>J(c)));
     if(o.annotations)parts.push(list('annotations',o.annotations,a=>J(a)));
     if(o.cellflags&&o.cellflags.length)parts.push(list('cellflags',o.cellflags,a=>J(a)));
+    if(o.breakpoints&&o.breakpoints.length)parts.push(list('breakpoints',o.breakpoints,a=>J(a)));
     return'{\n'+parts.map(p=>p.join('\n')).join(',\n')+'\n}\n';
   }
   // Is this parsed JSON one of our saves? (An older save listed its cells as {x,y,z,v} objects; those still load.)
