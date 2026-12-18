@@ -345,6 +345,18 @@ function cellFlagsFromJSON(list){
   if(Array.isArray(list))for(const a of list)if(a&&Number.isInteger(a.x)&&Number.isInteger(a.y)&&(a.r==='both'||a.r==='mirror'||a.r==='init'))m.set(`${a.x},${a.y},${a.z|0}`,a.r);
   return m;
 }
+// Breakpoints in a .tf126 save: the same objects minus their id (ids are handed out again on load).
+function breakpointsToJSON(list){return list.map(({id,...r})=>JSON.parse(JSON.stringify(r)));}
+function breakpointsFromJSON(list){
+  const out=[];
+  if(Array.isArray(list))for(const b of list){
+    if(!b||!Number.isInteger(b.x)||!Number.isInteger(b.y))continue;
+    out.push({...b,z:b.z|0,id:_bpNextId++,enabled:b.enabled!==false,
+      cond:{vel:false,dx:0,dy:0,dz:0,top:null,tick:null,...b.cond},
+      act:{break:true,logOnly:false,fullDump:false,trace:false,traceTarget:'hit',traceOn:true,inject:'',...b.act}});
+  }
+  return out;
+}
 function _syncBps(){if(interp)interp.breakpoints=breakpoints.filter(b=>b.enabled).map(b=>({...b}));}
 // Undo/redo of the notes, cell flags and breakpoints a paste changed. meta={an:[[key,from,to]],cf:[[key,from,to]],bpDel:[bp],bpAdd:[bp]}
 function _applyMeta(meta,undo){

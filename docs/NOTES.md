@@ -126,7 +126,7 @@ breakpoints carry two checkboxes. Copy, paste, rotate, mirror and "save to bluep
 | Green outline (dashed for initial value) | the cell loop in `drawGrid`, `grid.js`, just before the note corner marker |
 | Blueprint preview marks (`bpPrevCell`) | `ui.js`, used by both panel previews and the hover popup |
 | Undo of pasted metadata (`_applyMeta`, `meta` on an undo entry) | `app-state.js`, `_pushToStack`, `doUndo`, `doRedo` |
-| Save formats | `.tf126`: `cellflags` list in `FungeSpace.saveText` (`core/funge-space.js`), written by `btnExportJSON`, read in `loadFileText` (`ui.js`). Autosave: `autosave.js`. Notes keep `cp` / `bps` through `noteFromJSON` |
+| Save formats | `.tf126`: `cellflags` and `breakpoints` lists in `FungeSpace.saveText` (`core/funge-space.js`), written by `btnExportJSON`, read in `loadFileText` (`ui.js`). Autosave: `autosave.js`. Notes keep `cp` / `bps` through `noteFromJSON` |
 
 **Data**
 - `cellFlags`: `"x,y,z"` → `'both'` (glyph follows rotation and mirroring), `'mirror'` (mirroring only) or `'init'` (initial value).
@@ -143,7 +143,8 @@ breakpoints carry two checkboxes. Copy, paste, rotate, mirror and "save to bluep
 - Pasted notes and breakpoints overwrite what the target cell had; a pasted breakpoint replaces any breakpoint on that cell and gets a new id. One undo step covers cells, notes, flags and breakpoints.
 - Toggling a flag, editing a note and editing a breakpoint are not undoable (as before); only paste is.
 - Saving the clipboard to a blueprint now deep-copies the cells. Before, the blueprint shared the clipboard's cell list, so rotating one rotated the other.
-- The initial-value dialog takes one character, or `#65` for a number; an empty box keeps the blueprint's own value (nothing is written if it has none). Cancel pastes nothing.
+- The initial-value dialog (`_initParse`, `ui.js`): one character is that character (`5` is the character 5); a number of 2+ digits or a negative one (`65`, `-3`) is that value; `#n` is the value n (use it for a single digit, or a value with no key). Anything else turns the box red and the dialog stays open. A box shows what it will write, e.g. `= 65  (A)`. An empty box keeps the blueprint's own value (nothing is written if it has none). Cancel pastes nothing.
+- Breakpoints are saved in `.tf126` (`breakpoints`, written by `breakpointsToJSON`, read by `breakpointsFromJSON`; ids are not saved and are handed out again on load). A load that finds the key replaces the tab's breakpoints; an older file without it leaves them alone. Autosave now also restores `_bpNextId` so ids do not repeat after a reload.
 
 ## Working conventions (2026-12-16)
 
