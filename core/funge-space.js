@@ -43,13 +43,49 @@
        deleted cell was on a boundary — interior erases cannot
        shrink the bounding box
      • If _b is null, getBounds() does a full O(n) rebuild
+
+   DENSE READ CACHE  (_dn)
+   ───────────────────────
+   Reading through a string key ("x|y") is the slowest thing the
+   interpreter does, so get() reads from a flat Int32Array when it can.
+     • The Map (data) stays the only source of truth. _dn is a copy that
+       set() keeps in step; saves, exports and the threaded engine never
+       see it.
+     • The array covers a window: the bounding box plus a margin of half
+       its size on each side, so a program that grows does not rebuild
+       the array on every write. The window always contains every cell,
+       so a read outside it is a space without asking the Map.
+     • It is valid exactly while _dnb is the live _b object. Anything
+       that clears or replaces data directly must set _b=null (the rule
+       _b already had); that also drops the cache, and it is rebuilt on
+       the next get().
+     • A write outside the window drops the cache (and frees the array).
+       A box whose window would exceed DENSE_MAX cells, a window that does
+       not contain the whole box, or a failed allocation leaves the cache
+       off (_dno=b) and reads use the Map as before. An erase clears the
+       verdict, because the box may have shrunk.
+     • Widths are computed in double arithmetic: a box can be wider than
+       2^31 and >> would wrap.
+
+   COORDINATE RANGE
+   ────────────────
+   Every coordinate is a 32-bit signed integer. A read or write with a
+   coordinate outside -2147483648..2147483647 used to wrap silently (x|0)
+   and land on some other cell. It now records a fault: a read returns a
+   space, a write is ignored, and Interpreter.step() ends the program at
+   the end of the tick with a message (exit code 3). An undefined z (2D
+   callers omit it) or a NaN passes the test and truncates to 0 as before.
    ─────────────────────────────────────────────────────────── */
 const SAVE_GRID_MAX=2048;   // see FungeSpace.saveObject
+const DENSE_MAX=16777216;   // most cells the dense read cache may cover (4 bytes each = 64 MB); a sparser box reads from the Map
 class FungeSpace{
   constructor(){
     this.data=new Map(); // non-space cells: "x|y[|z]" → integer
     this._b=null;        // cached bounding box, or null if stale
     this._cx=null;this._cy=null;this._cz=null; // coord -> number of cells with that coord; valid exactly while _b is non-null
+    // Dense read cache (see above): window origin/size, the array, and the _b it was built for (_dnb) or refused for (_dno)
+    this._dn=null;this._dnb=null;this._dno=null;this._dx0=0;this._dy0=0;this._dz0=0;this._dw=0;this._dh=0;this._dd=0;
+    this.fault=null;   // first out-of-range read/write not yet seen by the interpreter: {op,x,y,z}
   }
   _cinc(m,v){m.set(v,(m.get(v)||0)+1)}
   _cdec(m,v){const n=m.get(v);if(n>1)m.set(v,n-1);else m.delete(v)}
@@ -59,15 +95,49 @@ class FungeSpace{
   // Map key. Omits z component when z=0 to keep 2D programs compact.
   _k(x,y,z){return z===0?`${x|0}|${y|0}`:`${x|0}|${y|0}|${z|0}`}
 
-  // Read a cell. Returns 32 (space) for any unwritten cell.
-  get(x,y,z){return this.data.get(this._k(x,y,z))??32}
+  // True if any coordinate is outside the 32-bit range. Comparisons, not a range test, so an undefined z or a NaN
+  // is not "out of range" (it truncates to 0, as it always did).
+  _oob(x,y,z){return x>2147483647||x<-2147483648||y>2147483647||y<-2147483648||z>2147483647||z<-2147483648}
+  _oor(op,x,y,z){if(!this.fault)this.fault={op,x,y,z};return 32}
+
+  // Read a cell. Returns 32 (space) for any unwritten cell, and for an out-of-range coordinate (which also records a fault).
+  get(x,y,z){
+    if(this._oob(x,y,z))return this._oor('read',x,y,z);
+    x|=0;y|=0;z|=0;
+    const b=this._b;
+    if(b){
+      if(b!==this._dnb&&b!==this._dno)this._dbuild(b);
+      if(b===this._dnb){   // the window contains every cell, so anything outside it is a space
+        const i=x-this._dx0,j=y-this._dy0,k=z-this._dz0;
+        return(i>=0&&i<this._dw&&j>=0&&j<this._dh&&k>=0&&k<this._dd)?this._dn[(k*this._dh+j)*this._dw+i]:32;
+      }
+    }
+    return this.data.get(this._k(x,y,z))??32;
+  }
+  // Build the dense read cache for bounding box b, or record (_dno) that it is not worth or not safe to.
+  _dbuild(b){
+    const mx=Math.floor((b.x1-b.x0+1)/2)+8,my=Math.floor((b.y1-b.y0+1)/2)+8,mz=b.z1>b.z0?Math.floor((b.z1-b.z0+1)/2)+1:0;
+    const x0=b.x0-mx,y0=b.y0-my,z0=b.z0-mz,w=b.x1+mx-x0+1,h=b.y1+my-y0+1,d=b.z1+mz-z0+1;
+    // Too sparse for a flat array, or (belt and braces) a window that does not contain the whole box.
+    if(!(w*h*d<=DENSE_MAX)||x0>b.x0||y0>b.y0||z0>b.z0||x0+w-1<b.x1||y0+h-1<b.y1||z0+d-1<b.z1){this._dn=null;this._dno=b;return}
+    let dn;try{dn=new Int32Array(w*h*d).fill(32)}catch(e){this._dn=null;this._dno=b;return}   // allocation can fail on a low-memory machine
+    for(const[k,v]of this.data){
+      const p=k.split('|'),i=+p[0]-x0,j=+p[1]-y0,l=(p.length>2?+p[2]:0)-z0;
+      if(i<0||i>=w||j<0||j>=h||l<0||l>=d){this._dn=null;this._dno=b;return}   // a cell outside the box: _b is stale, do not trust a cache built on it
+      dn[(l*h+j)*w+i]=v;
+    }
+    this._dn=dn;this._dnb=b;this._dx0=x0;this._dy0=y0;this._dz0=z0;this._dw=w;this._dh=h;this._dd=d;
+  }
 
   // Write a cell. Writing 32 (space) deletes the entry, maintaining
   // the invariant that only non-space cells are stored.
   set(x,y,z,v){
+    if(this._oob(x,y,z)){this._oor('write',x,y,z);return}   // an out-of-range write is ignored (and recorded)
     v=v|0;const k=this._k(x,y,z);
     if(v===32){
       if(!this.data.delete(k))return;
+      this._dno=null;   // the box may shrink: let a "too sparse" verdict be re-checked
+      if(this._dnb){const i=(x|0)-this._dx0,j=(y|0)-this._dy0,l=(z|0)-this._dz0;if(i>=0&&i<this._dw&&j>=0&&j<this._dh&&l>=0&&l<this._dd)this._dn[(l*this._dh+j)*this._dw+i]=32}
       // Keep the per-axis counts; a boundary erase re-derives that axis from the
       // (few) distinct coordinates left, not from every cell.
       const b=this._b;
@@ -84,6 +154,10 @@ class FungeSpace{
     }else{
       const n0=this.data.size;
       this.data.set(k,v);
+      if(this._dnb){   // keep the dense copy in step, or drop it (and free the array) if the write is outside its window
+        const i=(x|0)-this._dx0,j=(y|0)-this._dy0,l=(z|0)-this._dz0;
+        if(i>=0&&i<this._dw&&j>=0&&j<this._dh&&l>=0&&l<this._dd)this._dn[(l*this._dh+j)*this._dw+i]=v;else{this._dnb=null;this._dn=null}
+      }
       // A new cell expands the cached bounds and bumps the axis counts; an overwrite changes neither.
       if(this._b&&this.data.size!==n0){
         const b=this._b,xi=x|0,yi=y|0,zi=z|0;

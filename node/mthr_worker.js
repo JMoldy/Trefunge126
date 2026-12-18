@@ -98,7 +98,7 @@ try {
     const d = sc.toss.d, m = IN[a + L.I_M];
     d.length = 0;
     for (let j = 0; j < m; j++) d.push(IN[a + L.I_V + j]);
-    rN = 0; rOver = false; eStr = ''; nW = 0; nx.length = 0;
+    rN = 0; rOver = false; eStr = ''; nW = 0; nx.length = 0; S.fault = null;
 
     I._runIp(sc, nx);
 
@@ -107,7 +107,7 @@ try {
     I.pgFlash.length = 0;
 
     const d2 = sc.toss.d;
-    if (nx.length !== 1 || nx[0] !== sc || !sc.alive || sc._fork !== null || sc._skipAdvance || sc.dormant || d2 !== d || nW > 1 ||
+    if (S.fault || nx.length !== 1 || nx[0] !== sc || !sc.alive || sc._fork !== null || sc._skipAdvance || sc.dormant || d2 !== d || nW > 1 ||
         d2.length > L.FMAX || eStr.length > L.EMAX) { OUT[o] = 0; return; }
 
     OUT[o] = 1;
