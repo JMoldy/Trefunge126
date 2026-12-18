@@ -106,12 +106,57 @@ function copySelection(){
   const coords=[...selSet].map(k=>{const[x,y,z]=k.split(',').map(Number);return{x,y,z};});
   if(!coords.length)return;
   const bx=Math.min(...coords.map(c=>c.x)),by=Math.min(...coords.map(c=>c.y)),bz=Math.min(...coords.map(c=>c.z));
-  const cells=coords.map(c=>({dx:c.x-bx,dy:c.y-by,dz:c.z-bz,code:space.get(c.x,c.y,c.z)})).filter(c=>c.code!==32);
+  // A blank cell is copied as code:null (nothing to write on paste) and only when it carries something else:
+  // a cell flag, or a note / breakpoint marked copy-paste sensitive. See the code map in app-state.js.
+  const cells=[];
+  for(const c of coords){
+    const key=`${c.x},${c.y},${c.z}`,code=space.get(c.x,c.y,c.z);
+    const e={dx:c.x-bx,dy:c.y-by,dz:c.z-bz,code:code!==32?code:null};
+    const rule=cellFlags.get(key);
+    if(rule){
+      e.bs=rule;
+      if(rule==='init'){const f=noteAt(c.x,c.y,c.z);if(f&&f.a.note)e.label=f.a.note;}   // the note says what the value is for
+    }
+    const an=annotations.get(key);
+    if(an&&an.cp){
+      e.note={note:an.note,color:an.color,cp:true,bps:!!an.bps};
+      if(an.area)e.note.area=an.area.map(r=>[r[0]-bx,r[1]-by,r[2]-bz,r[3],r[4]]);
+    }
+    const b=breakpoints.find(q=>q.x===c.x&&q.y===c.y&&q.z===c.z&&q.cp);
+    if(b){const{id,x,y,z,...rest}=b;e.bp=JSON.parse(JSON.stringify(rest));}
+    if(e.code!==null||e.bs||e.note||e.bp)cells.push(e);
+  }
   if(!cells.length)return;
   _clipboard={name:'Clipboard',cells};
   refresh();
 }
-function deleteSelection(){
+// Cut = copy, then take off the grid what the copy took: the cell values (deleteSelection), every cell flag in the
+// selection, and each note / breakpoint marked copy-paste sensitive. One undo step puts it all back.
+function cutSelection(){
+  copySelection();
+  deleteSelection(_takeMeta(selSet,true));
+}
+// Shift+Delete: clear the cells AND everything attached to them: all notes, all breakpoints, all cell flags.
+// With no selection it acts on the cell at the cursor (the caller moves the cursor on, as plain Delete does).
+function eraseSelection(){
+  if(!selSet.size){if(cursorX==null)return;selSet=new Set([`${cursorX},${cursorY},${cursorZ}`]);}
+  deleteSelection(_takeMeta(selSet,false));
+}
+// Removes the metadata on the given cells ("x,y,z" keys) and returns it as an undo meta (see _applyMeta).
+// onlyCopied=true takes just what copySelection takes: flags, copy-paste-sensitive notes, the first such breakpoint.
+function _takeMeta(keys,onlyCopied){
+  const meta={an:[],cf:[],bpDel:[],bpAdd:[]};
+  for(const k of keys){
+    const[x,y,z]=k.split(',').map(Number);
+    const an=annotations.get(k);
+    if(an&&(!onlyCopied||an.cp)){meta.an.push([k,an,undefined]);annotations.delete(k);}
+    if(cellFlags.has(k)){meta.cf.push([k,cellFlags.get(k),undefined]);cellFlags.delete(k);}
+    const here=breakpoints.filter(q=>q.x===x&&q.y===y&&q.z===z&&(!onlyCopied||q.cp));
+    for(const b of onlyCopied?here.slice(0,1):here){meta.bpDel.push(b);breakpoints.splice(breakpoints.indexOf(b),1);}
+  }
+  return meta;
+}
+function deleteSelection(meta){
   _flushBurst();
   const deltas=[];
   for(const k of selSet){
@@ -119,27 +164,53 @@ function deleteSelection(){
     const from=editSpace.get(x,y,z);
     if(from!==32){editSpace.set(x,y,z,32);deltas.push({x,y,z,from,to:32});}
   }
-  if(deltas.length)_pushToStack(deltas); // whole selection = one undo step
+  const any=meta&&(meta.an.length||meta.cf.length||meta.bpDel.length);
+  if(any)_syncBps();
+  if(deltas.length||any)_pushToStack(deltas,any?meta:undefined); // whole selection = one undo step
   selSet=new Set();refresh();
 }
-// Writes blueprint/clipboard cells at (ox,oy,oz) as ONE undo step. Shared by Ctrl+V and the blueprint-card Paste button.
+// Writes blueprint/clipboard cells at (ox,oy,oz) as ONE undo step: cell values, and the notes, cell flags and
+// breakpoints they carry (these overwrite what the target cell had). A cell with code null writes no value.
 function pasteCells(cells,ox,oy,oz){
   _flushBurst();
-  const deltas=[];
+  const deltas=[],meta={an:[],cf:[],bpDel:[],bpAdd:[]};
   cells.forEach(c=>{
     const tx=ox+c.dx,ty=oy+c.dy,tz=oz+c.dz;
-    if(negSpace||(tx>=0&&ty>=0&&tz>=0)){
+    if(!(negSpace||(tx>=0&&ty>=0&&tz>=0)))return;
+    if(c.code!=null){
       const from=editSpace.get(tx,ty,tz);
       if(from!==c.code){editSpace.set(tx,ty,tz,c.code);deltas.push({x:tx,y:ty,z:tz,from,to:c.code});}
     }
+    const key=`${tx},${ty},${tz}`;
+    if(c.note){
+      const to={...c.note};
+      if(c.note.area)to.area=c.note.area.map(r=>[ox+r[0],oy+r[1],oz+r[2],r[3],r[4]]);
+      meta.an.push([key,annotations.get(key),to]);annotations.set(key,to);
+    }
+    if(c.bs){meta.cf.push([key,cellFlags.get(key),c.bs]);cellFlags.set(key,c.bs);}
+    if(c.bp){
+      for(const old of breakpoints.filter(q=>q.x===tx&&q.y===ty&&q.z===tz)){meta.bpDel.push(old);breakpoints.splice(breakpoints.indexOf(old),1);}
+      const nb={...JSON.parse(JSON.stringify(c.bp)),id:_bpNextId++,x:tx,y:ty,z:tz};
+      breakpoints.push(nb);meta.bpAdd.push(nb);
+    }
   });
-  if(deltas.length)_pushToStack(deltas);
+  const any=meta.an.length||meta.cf.length||meta.bpDel.length||meta.bpAdd.length;
+  if(any)_syncBps();
+  if(deltas.length||any)_pushToStack(deltas,any?meta:undefined);
+}
+// Paste, first asking for the value of every initial-value cell (the dialog is openInitDialog in ui.js).
+function pasteCellsAsk(cells,ox,oy,oz){
+  const ini=cells.filter(c=>c.bs==='init');
+  if(!ini.length){pasteCells(cells,ox,oy,oz);refresh();return;}
+  openInitDialog(ini,ox,oy,oz,vals=>{
+    pasteCells(cells.map(c=>c.bs==='init'?{...c,code:vals.get(c)}:c),ox,oy,oz);
+    refresh();
+  });
 }
 function pasteLastBlueprint(){
   if(!_clipboard)return;
   const ox=cursorX!==null?cursorX:vx,oy=cursorY!==null?cursorY:vy,oz=cursorZ!==null?cursorZ:vz;
-  pasteCells(_clipboard.cells,ox,oy,oz);
-  refresh();
+  pasteCellsAsk(_clipboard.cells,ox,oy,oz);
 }
 // Dismiss blueprint popup on outside click
 document.addEventListener('mousedown',e=>{

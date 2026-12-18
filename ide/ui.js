@@ -61,7 +61,7 @@ function applySaveOptions(o){
   if(o.dims===1||o.dims===2||o.dims===3)setDims(o.dims);
 }
 function loadFileText(text){
-  try{if(text.trimStart().startsWith('{')){const obj=JSON.parse(text);if(FungeSpace.isSave(obj)){applySaveOptions(obj.options);undoableReplace(()=>{editSpace.data.clear();editSpace._b=null;editSpace.loadSaveObject(obj);});annotations=new Map();if(obj.annotations)obj.annotations.forEach(a=>annotations.set(`${a.x},${a.y},${a.z}`,noteFromJSON(a)));cursorX=null;selSet=new Set();refresh();return;}}}catch(e){}
+  try{if(text.trimStart().startsWith('{')){const obj=JSON.parse(text);if(FungeSpace.isSave(obj)){applySaveOptions(obj.options);undoableReplace(()=>{editSpace.data.clear();editSpace._b=null;editSpace.loadSaveObject(obj);});annotations=new Map();if(obj.annotations)obj.annotations.forEach(a=>annotations.set(`${a.x},${a.y},${a.z}`,noteFromJSON(a)));cellFlags=cellFlagsFromJSON(obj.cellflags);cursorX=null;selSet=new Set();refresh();return;}}}catch(e){}
   undoableLoad(text,fungeDims);cursorX=null;selSet=new Set();refresh();
 }
 
@@ -132,28 +132,18 @@ function renderStack(){
   };
   ips.forEach(ip=>render(ip,false));dead.forEach(ip=>render(ip,true));cont.innerHTML=h;
 }
-function rotateBP(i, cw){
-  const cells=blueprints[i].cells;
-  // 90° CW: (dx,dy)→(dy,-dx)   CCW: (dx,dy)→(-dy,dx)
-  cells.forEach(c=>{const ox=c.dx,oy=c.dy;c.dx=cw?oy:-oy;c.dy=cw?-ox:ox;});
-  normalizeBP(i);renderBPs();
+// Rotate / mirror a blueprint. All four transforms (and the clipboard's) go through bpXform in app-state.js,
+// which also changes the glyph of cells flagged Blueprint Sensitive. Rotation is on screen: y points down.
+function rotateBP(i, cw){bpXform(blueprints[i].cells,cw?'cw':'ccw');renderBPs();}
+function flipBP(i, axis){bpXform(blueprints[i].cells,axis==='x'?'fx':'fy');renderBPs();}
+function bpCountText(cells){
+  const code=cells.filter(c=>c.code!=null).length,fl=cells.filter(c=>c.bs).length,md=cells.filter(c=>c.note||c.bp).length;
+  return`${code} cells`+(fl?` · ${fl} flagged`:'')+(md?` · ${md} notes/bps`:'');
 }
-function flipBP(i, axis){
-  const cells=blueprints[i].cells;
-  if(axis==='x')cells.forEach(c=>c.dx=-c.dx);
-  else cells.forEach(c=>c.dy=-c.dy);
-  normalizeBP(i);renderBPs();
-}
-function normalizeBP(i){
-  const cells=blueprints[i].cells;if(!cells.length)return;
-  const minX=Math.min(...cells.map(c=>c.dx)),minY=Math.min(...cells.map(c=>c.dy)),minZ=Math.min(...cells.map(c=>c.dz));
-  cells.forEach(c=>{c.dx-=minX;c.dy-=minY;c.dz-=minZ;});
-}
-function normalizeClip(){
-  if(!_clipboard)return;
-  const cells=_clipboard.cells;
-  const minX=Math.min(...cells.map(c=>c.dx)),minY=Math.min(...cells.map(c=>c.dy)),minZ=Math.min(...cells.map(c=>c.dz));
-  cells.forEach(c=>{c.dx-=minX;c.dy-=minY;c.dz-=minZ;});
+// One cell of a blueprint preview: the filled square, plus a green mark when the cell is Blueprint Sensitive.
+function bpPrevCell(pc,c,px,py,w,h){
+  if(c.code!=null){pc.fillStyle=TC.cellFilled;pc.fillRect(px,py,w,h);}
+  if(c.bs){pc.fillStyle=c.bs==='init'?'rgba(60,200,90,0.45)':'rgba(60,200,90,0.18)';pc.fillRect(px,py,w,h);pc.strokeStyle='#3cc55a';pc.lineWidth=1;pc.strokeRect(px+.5,py+.5,Math.max(1,w-1),Math.max(1,h-1));}
 }
 function renderBPs(){
   if(!panels.bp.open)return;
@@ -187,15 +177,8 @@ function renderBPs(){
     // transform buttons — same as blueprint cards, operate on _clipboard directly
     const xrow=document.createElement('div');xrow.style.cssText='display:flex;gap:2px;margin-bottom:3px;flex-wrap:wrap;';
     const mkXBtn=(label,title,fn)=>{const b=document.createElement('button');b.className='small';b.textContent=label;b.title=title;b.style.cssText='padding:1px 5px;font-size:0.8em;';b.onclick=fn;return b;};
-    const rotateClip=(cw)=>{
-      _clipboard.cells.forEach(c=>{const ox=c.dx,oy=c.dy;c.dx=cw?oy:-oy;c.dy=cw?-ox:ox;});
-      normalizeClip();renderBPs();
-    };
-    const flipClip=(axis)=>{
-      if(axis==='x')_clipboard.cells.forEach(c=>c.dx=-c.dx);
-      else _clipboard.cells.forEach(c=>c.dy=-c.dy);
-      normalizeClip();renderBPs();
-    };
+    const rotateClip=(cw)=>{bpXform(_clipboard.cells,cw?'cw':'ccw');renderBPs();};
+    const flipClip=(axis)=>{bpXform(_clipboard.cells,axis==='x'?'fx':'fy');renderBPs();};
     xrow.append(
       mkXBtn('↺','Rotate 90° CCW',()=>rotateClip(false)),
       mkXBtn('↻','Rotate 90° CW', ()=>rotateClip(true)),
@@ -204,7 +187,7 @@ function renderBPs(){
     );
 
     // cell count
-    const cnt=document.createElement('div');cnt.className='bpcount';cnt.textContent=`${_clipboard.cells.length} cells`;
+    const cnt=document.createElement('div');cnt.className='bpcount';cnt.textContent=bpCountText(_clipboard.cells);
 
     // mini canvas preview
     const zLevels=new Map();
@@ -217,7 +200,7 @@ function renderBPs(){
       const prevc=document.createElement('canvas');prevc.className='bpcanvas';
       prevc.width=(mxDx+1)*CW;prevc.height=previewH;
       const pc=prevc.getContext('2d');pc.fillStyle=TC.cellEmpty;pc.fillRect(0,0,prevc.width,prevc.height);
-      zLevels.get(dz).forEach(c=>{pc.fillStyle=TC.cellFilled;pc.fillRect(c.dx*CW,c.dy*CH,CW,CH);if(CW>=7&&c.code>=32&&c.code<127){pc.fillStyle=TC.cellText;pc.font=`${Math.min(CW-2,9)}px monospace`;pc.textAlign='center';pc.fillText(String.fromCharCode(c.code),c.dx*CW+CW/2,c.dy*CH+CH/2+3);}});
+      zLevels.get(dz).forEach(c=>{bpPrevCell(pc,c,c.dx*CW,c.dy*CH,CW,CH);if(CW>=7&&c.code>=32&&c.code<127){pc.fillStyle=TC.cellText;pc.font=`${Math.min(CW-2,9)}px monospace`;pc.textAlign='center';pc.fillText(String.fromCharCode(c.code),c.dx*CW+CW/2,c.dy*CH+CH/2+3);}});
       previewWrap.appendChild(prevc);
     });
 
@@ -255,7 +238,7 @@ function renderBPs(){
       mkXBtn('↔','Flip horizontal (mirror X)',()=>flipBP(i,'x')),
       mkXBtn('↕','Flip vertical (mirror Y)',  ()=>flipBP(i,'y')),
     );
-    const cnt=document.createElement('div');cnt.className='bpcount';cnt.textContent=`${bp.cells.length} cells`;
+    const cnt=document.createElement('div');cnt.className='bpcount';cnt.textContent=bpCountText(bp.cells);
     // Group cells by dz level, render a mini-canvas per level
     const zLevels=new Map();
     bp.cells.forEach(c=>{if(!zLevels.has(c.dz))zLevels.set(c.dz,[]);zLevels.get(c.dz).push(c);});
@@ -273,7 +256,7 @@ function renderBPs(){
       const prevc=document.createElement('canvas');prevc.className='bpcanvas';
       prevc.width=(mxDx+1)*CW;prevc.height=previewH;
       const pc=prevc.getContext('2d');pc.fillStyle=TC.cellEmpty;pc.fillRect(0,0,prevc.width,prevc.height);
-      levelCells.forEach(c=>{pc.fillStyle=TC.cellFilled;pc.fillRect(c.dx*CW,c.dy*CH,CW,CH);if(CW>=7&&c.code>=32&&c.code<127){pc.fillStyle=TC.cellText;pc.font=`${Math.min(CW-2,9)}px monospace`;pc.textAlign='center';pc.fillText(String.fromCharCode(c.code),c.dx*CW+CW/2,c.dy*CH+CH/2+3);}});
+      levelCells.forEach(c=>{bpPrevCell(pc,c,c.dx*CW,c.dy*CH,CW,CH);if(CW>=7&&c.code>=32&&c.code<127){pc.fillStyle=TC.cellText;pc.font=`${Math.min(CW-2,9)}px monospace`;pc.textAlign='center';pc.fillText(String.fromCharCode(c.code),c.dx*CW+CW/2,c.dy*CH+CH/2+3);}});
       previewWrap.appendChild(prevc);
     });
     // Hover popup
@@ -281,7 +264,7 @@ function renderBPs(){
     previewWrap.addEventListener('mouseenter',e=>{popupTimer=setTimeout(()=>showBPPopup(bp,i,e),300);});
     previewWrap.addEventListener('mouseleave',()=>{clearTimeout(popupTimer);});
     const pasteBtn=document.createElement('button');pasteBtn.className='bppaste';pasteBtn.textContent=`⬇ Paste @ ${pLabel}`;
-    pasteBtn.onclick=()=>{if(appMode!=='edit')return;const ox=cursorX!==null?cursorX:vx,oy=cursorY!==null?cursorY:vy,oz=cursorZ!==null?cursorZ:vz;pasteCells(bp.cells,ox,oy,oz);refresh();};
+    pasteBtn.onclick=()=>{if(appMode!=='edit')return;const ox=cursorX!==null?cursorX:vx,oy=cursorY!==null?cursorY:vy,oz=cursorZ!==null?cursorZ:vz;pasteCellsAsk(bp.cells,ox,oy,oz);};
     div.append(row,xrow,cnt,previewWrap,pasteBtn);cont.appendChild(div);
   });
 }
@@ -308,7 +291,7 @@ function showBPPopup(bp,i,e){
     cv.style.cssText='display:block;border:1px solid var(--border);max-width:100%;';
     const pc=cv.getContext('2d');pc.fillStyle=TC.cellEmpty;pc.fillRect(0,0,cv.width,cv.height);
     zLevels.get(dz).forEach(c=>{
-      pc.fillStyle=TC.cellFilled;pc.fillRect(c.dx*CELL,c.dy*CELL,CELL,CELL);
+      bpPrevCell(pc,c,c.dx*CELL,c.dy*CELL,CELL,CELL);
       if(c.code>=32&&c.code<127){pc.fillStyle=TC.cellText;pc.font='8px monospace';pc.textAlign='center';pc.fillText(String.fromCharCode(c.code),c.dx*CELL+CELL/2,c.dy*CELL+CELL/2+3);}
     });
     canvWrap.appendChild(cv);
@@ -511,7 +494,7 @@ document.getElementById('btnBPPasteOK').onclick=()=>{
   if(document.getElementById('bpPasteModal').dataset.mode==='clipboard'){
     const name=document.getElementById('bpPasteNameIn').value.trim()||`Blueprint ${blueprints.length+1}`;
     const desc=document.getElementById('bpPasteTA').value.trim();
-    blueprints.push({...(_clipboard),name,description:desc});
+    blueprints.push({name,description:desc,cells:cloneClipCells(_clipboard.cells,true)});   // keeps only the metadata flagged blueprint sensitive
     document.getElementById('bpPasteModal').dataset.mode='';
     document.getElementById('bpPasteTA').placeholder='Paste code here…';
     document.getElementById('bpPasteTA').style.height='';
@@ -592,7 +575,7 @@ document.getElementById('btnClear').onclick=()=>{document.getElementById('btnCle
 document.getElementById('btnClearYes').onclick=()=>{undoableClear();cursorX=null;selSet=new Set();document.getElementById('btnClear').style.display='';document.getElementById('clearconfirm').style.display='none';refresh();};
 document.getElementById('btnClearNo').onclick=()=>{document.getElementById('btnClear').style.display='';document.getElementById('clearconfirm').style.display='none';};
 document.getElementById('btnExportB98').onclick=async()=>{const base=tabs[activeTabIdx].name.replace(/\.b98$/i,'').replace(/[\\/:*?"<>|]/g,'_');const fn=(SavePrefs.ask&&SavePrefs.canPick)?base+'.b98':prompt('Save as:',base+'.b98');if(fn&&await saveFile(editSpace.exportB98(),fn,'Befunge-98 source','text/plain'))_markExported();};
-document.getElementById('btnExportJSON').onclick=async()=>{const base=tabs[activeTabIdx].name.replace(/\.(tf126|json)$/i,'').replace(/[\\/:*?"<>|]/g,'_');const fn=(SavePrefs.ask&&SavePrefs.canPick)?base+'.tf126':prompt('Save as:',base+'.tf126');if(fn){const obj=editSpace.saveObject();obj.options={dims:fungeDims,negSpace};obj.annotations=[...annotations.entries()].map(([k,v])=>{const[x,y,z]=k.split(',').map(Number);return{x,y,z,...v};});const text=FungeSpace.saveText(obj),gz=SavePrefs.gz;if(await(gz?saveFile(gzipBytes(text),fn,'Trefunge-98 save (gzip)','application/gzip'):saveFile(text,fn,'Trefunge-98 save (text)','text/plain')))_markExported();}};
+document.getElementById('btnExportJSON').onclick=async()=>{const base=tabs[activeTabIdx].name.replace(/\.(tf126|json)$/i,'').replace(/[\\/:*?"<>|]/g,'_');const fn=(SavePrefs.ask&&SavePrefs.canPick)?base+'.tf126':prompt('Save as:',base+'.tf126');if(fn){const obj=editSpace.saveObject();obj.options={dims:fungeDims,negSpace};obj.annotations=[...annotations.entries()].map(([k,v])=>{const[x,y,z]=k.split(',').map(Number);return{x,y,z,...v};});obj.cellflags=cellFlagsToJSON(cellFlags);const text=FungeSpace.saveText(obj),gz=SavePrefs.gz;if(await(gz?saveFile(gzipBytes(text),fn,'Trefunge-98 save (gzip)','application/gzip'):saveFile(text,fn,'Trefunge-98 save (text)','text/plain')))_markExported();}};
 document.getElementById('btnZm').onclick=()=>{stepSlice(-1);refresh();};
 document.getElementById('btnZp').onclick=()=>{stepSlice(1);refresh();};
 document.getElementById('btnX10m').onclick=()=>{scrollView(-10,0);refresh();};
@@ -717,6 +700,8 @@ function openBpConfig(bp){
   document.getElementById('bpActTrace').checked=bp.act.trace;
   document.getElementById('bpTraceTarget').value=bp.act.traceTarget;
   document.getElementById('bpTraceDir').value=bp.act.traceOn?'1':'0';
+  document.getElementById('bpCpChk').checked=!!bp.cp;
+  document.getElementById('bpBpChk').checked=!!bp.bps;
   document.getElementById('bpActInject').checked=!!bp.act.inject;
   document.getElementById('bpInjectVals').value=bp.act.inject||'';
   // Position near cursor
@@ -740,6 +725,8 @@ function saveBpConfig(){
   bp.act.traceTarget=document.getElementById('bpTraceTarget').value;
   bp.act.traceOn=document.getElementById('bpTraceDir').value==='1';
   bp.act.inject=document.getElementById('bpActInject').checked?document.getElementById('bpInjectVals').value:'';
+  bp.cp=document.getElementById('bpCpChk').checked;
+  bp.bps=document.getElementById('bpBpChk').checked;
   if(interp)interp.breakpoints=breakpoints.filter(b=>b.enabled).map(b=>({...b}));
 }
 document.getElementById('btnBpClose').onclick=()=>{saveBpConfig();document.getElementById('bpConfig').classList.remove('open');};
@@ -797,6 +784,8 @@ function openNoteEditor(x,y,z){
   const modal=document.getElementById('noteModal');
   modal.dataset.key=key;
   document.getElementById('noteTA').value=existing.note;
+  document.getElementById('noteCpChk').checked=!!existing.cp;
+  document.getElementById('noteBpChk').checked=!!existing.bps;
   // set active color
   document.querySelectorAll('.note-color-swatch').forEach(s=>{
     s.classList.toggle('active',s.dataset.color===existing.color);
@@ -805,12 +794,44 @@ function openNoteEditor(x,y,z){
   setTimeout(()=>document.getElementById('noteTA').focus(),50);
 }
 
+// ── Initial-value dialog (pasting cells flagged "Initial value"; see the code map in app-state.js) ──
+// Text a box starts with for a cell value, and the value a box's text means (one character, or #n for a number).
+function _initText(code){return code==null||code===32?'':(code>32&&code<127)?String.fromCharCode(code):'#'+code;}
+function _initCode(s,def){
+  if(s==='')return def;
+  if(/^#-?\d+$/.test(s))return parseInt(s.slice(1),10);
+  return s.codePointAt(0);
+}
+let _initDone=null;
+function openInitDialog(cells,ox,oy,oz,done){
+  const list=document.getElementById('initList');list.innerHTML='';
+  const boxes=[];
+  cells.forEach(c=>{
+    const row=document.createElement('div');row.style.cssText='display:flex;flex-direction:column;gap:2px;';
+    const head=document.createElement('div');head.style.cssText='font-size:0.78em;color:var(--text);display:flex;gap:8px;align-items:center';
+    const where=document.createElement('span');where.style.cssText='color:var(--text-dim);white-space:nowrap';where.textContent=fmtCoord(ox+c.dx,oy+c.dy,oz+c.dz);
+    const inp=document.createElement('input');inp.type='text';inp.value=_initText(c.code);inp.style.cssText='width:90px;background:var(--input-bg);border:1px solid var(--border);color:var(--text);font-family:monospace;padding:2px 4px;border-radius:3px';
+    inp.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();document.getElementById('btnInitOK').click();}else if(e.key==='Escape'){e.preventDefault();document.getElementById('btnInitCancel').click();}e.stopPropagation();};
+    head.append(where,inp);
+    const what=document.createElement('div');what.style.cssText='font-size:0.75em;color:var(--text-muted);white-space:pre-wrap';what.textContent=c.label||'(no note on this cell)';
+    row.append(head,what);list.appendChild(row);boxes.push([c,inp]);
+  });
+  _initDone=()=>{const vals=new Map();for(const[c,inp] of boxes)vals.set(c,_initCode(inp.value,c.code));done(vals);};
+  document.getElementById('initModal').classList.add('open');
+  setTimeout(()=>boxes[0][1].select(),50);
+}
+document.getElementById('btnInitOK').onclick=()=>{const d=_initDone;_initDone=null;document.getElementById('initModal').classList.remove('open');if(d)d();};
+document.getElementById('btnInitCancel').onclick=()=>{_initDone=null;document.getElementById('initModal').classList.remove('open');};
+document.getElementById('initModal').addEventListener('mousedown',e=>{if(e.target===document.getElementById('initModal'))document.getElementById('btnInitCancel').click();});
+
 document.getElementById('btnNoteSave').onclick=()=>{
   const key=document.getElementById('noteModal').dataset.key;
   const note=document.getElementById('noteTA').value.trim();
   const active=document.querySelector('.note-color-swatch.active');
   const color=active?active.dataset.color:'#f0c040';
   const entry={note,color};
+  if(document.getElementById('noteCpChk').checked)entry.cp=true;
+  if(document.getElementById('noteBpChk').checked)entry.bps=true;
   if(_noteRects&&document.getElementById('noteAreaChk').checked)entry.area=_noteRects;
   if(note)annotations.set(key,entry);
   else annotations.delete(key);

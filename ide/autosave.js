@@ -15,10 +15,11 @@ let _autosaveEnabled=true;
 let _exportedSig=null;
 function _contentSig(){
   return tabs.map((t,i)=>{
-    const sp=i===activeTabIdx?editSpace:t.editSpace,an=i===activeTabIdx?annotations:t.annotations;
+    const sp=i===activeTabIdx?editSpace:t.editSpace,an=i===activeTabIdx?annotations:t.annotations,cf=i===activeTabIdx?cellFlags:t.cellFlags;
     const cells=[...sp.data.entries()].map(([k,v])=>k+'='+v).sort().join(';');
-    const notes=[...an.entries()].map(([k,a])=>k+'='+a.color+'|'+a.note).sort().join(';');
-    return t.name+'\n'+cells+'\n'+notes;
+    const notes=[...an.entries()].map(([k,a])=>k+'='+a.color+'|'+a.note+'|'+(a.cp?1:0)+(a.bps?1:0)).sort().join(';');
+    const flags=[...cf.entries()].map(([k,r])=>k+'='+r).sort().join(';');
+    return t.name+'\n'+cells+'\n'+notes+'\n'+flags;
   }).join('\n--\n');
 }
 function _markExported(){_exportedSig=_contentSig();}
@@ -33,6 +34,7 @@ function autosaveSerialize(){
     vx:t.vx,vy:t.vy,vz:t.vz,
     cursorX:t.cursorX,cursorY:t.cursorY,cursorZ:t.cursorZ,
     annotations:[...t.annotations.entries()].map(([k,a])=>{const[x,y,z=0]=k.split(',').map(Number);return{x,y,z,...a};}),
+    cellflags:cellFlagsToJSON(t.cellFlags),
     breakpoints:t.breakpoints,
     traceGlobal:t.traceGlobal,
     inputLine:t.inputLine,
@@ -85,6 +87,7 @@ function autosaveRestore(json){
     t.vx=td.vx??0;t.vy=td.vy??0;t.vz=td.vz??0;
     t.cursorX=td.cursorX??null;t.cursorY=td.cursorY??null;t.cursorZ=td.cursorZ??null;
     if(td.annotations)td.annotations.forEach(a=>t.annotations.set(`${a.x},${a.y},${a.z??0}`,noteFromJSON(a)));
+    t.cellFlags=cellFlagsFromJSON(td.cellflags);
     t.breakpoints=td.breakpoints??[];
     t.traceGlobal=td.traceGlobal??false;
     t.inputLine=td.inputLine??'';
