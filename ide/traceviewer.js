@@ -134,16 +134,27 @@ function copySelection(){
 // selection, and each note / breakpoint marked copy-paste sensitive. One undo step puts it all back.
 function cutSelection(){
   copySelection();
+  deleteSelection(_takeMeta(selSet,true));
+}
+// Shift+Delete: clear the cells AND everything attached to them: all notes, all breakpoints, all cell flags.
+// With no selection it acts on the cell at the cursor (the caller moves the cursor on, as plain Delete does).
+function eraseSelection(){
+  if(!selSet.size){if(cursorX==null)return;selSet=new Set([`${cursorX},${cursorY},${cursorZ}`]);}
+  deleteSelection(_takeMeta(selSet,false));
+}
+// Removes the metadata on the given cells ("x,y,z" keys) and returns it as an undo meta (see _applyMeta).
+// onlyCopied=true takes just what copySelection takes: flags, copy-paste-sensitive notes, the first such breakpoint.
+function _takeMeta(keys,onlyCopied){
   const meta={an:[],cf:[],bpDel:[],bpAdd:[]};
-  for(const k of selSet){
+  for(const k of keys){
     const[x,y,z]=k.split(',').map(Number);
     const an=annotations.get(k);
-    if(an&&an.cp){meta.an.push([k,an,undefined]);annotations.delete(k);}
+    if(an&&(!onlyCopied||an.cp)){meta.an.push([k,an,undefined]);annotations.delete(k);}
     if(cellFlags.has(k)){meta.cf.push([k,cellFlags.get(k),undefined]);cellFlags.delete(k);}
-    const b=breakpoints.find(q=>q.x===x&&q.y===y&&q.z===z&&q.cp);   // copySelection takes the first one
-    if(b){meta.bpDel.push(b);breakpoints.splice(breakpoints.indexOf(b),1);}
+    const here=breakpoints.filter(q=>q.x===x&&q.y===y&&q.z===z&&(!onlyCopied||q.cp));
+    for(const b of onlyCopied?here.slice(0,1):here){meta.bpDel.push(b);breakpoints.splice(breakpoints.indexOf(b),1);}
   }
-  deleteSelection(meta);
+  return meta;
 }
 function deleteSelection(meta){
   _flushBurst();

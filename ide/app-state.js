@@ -277,7 +277,7 @@ function noteFromJSON(a){
    - notes carry cp (copy/paste sensitive) and bps (blueprint sensitive); breakpoints carry the same two fields
    - clipboard / blueprint cell: {dx,dy,dz,code|null, bs?, label?, note?:{note,color,area?,cp,bps}, bp?:{cond,act,enabled,cp,bps}}
        code null = copy no cell value (the cell was blank), only the metadata. note.area rects are relative to the block's corner.
-   - copy: copySelection (traceviewer.js)   cut: cutSelection (same file; also removes the copied metadata and every cell flag)   paste: pasteCellsAsk → pasteCells (traceviewer.js)   save to blueprint: cloneClipCells(…,true)
+   - copy: copySelection (traceviewer.js)   cut: cutSelection, erase: eraseSelection (same file; cut removes the copied metadata and every cell flag, erase removes all metadata)   paste: pasteCellsAsk → pasteCells (traceviewer.js)   save to blueprint: cloneClipCells(…,true)
    - rotate/mirror a clipboard or blueprint: bpXform (here), called from rotateBP/flipBP/rotateClip/flipClip (ui.js)
    - undo: an undo entry may carry meta (notes, flags, breakpoints changed by a paste), applied by _applyMeta */
 let cellFlags=new Map();

@@ -387,6 +387,7 @@ function showCtxMenu(e) {
     ctxItem('Copy Selection  Ctrl+C',()=>copySelection());
     ctxItem('Cut Selection  Ctrl+X',()=>cutSelection());
     ctxItem('Delete Selection  Del',()=>deleteSelection());
+    ctxItem('Delete + Metadata  Shift+Del',()=>eraseSelection());
   }
   if(_clipboard){
     ctxMenu.appendChild(Object.assign(document.createElement('hr'),{style:'border-color:var(--border);margin:3px 0'}));
@@ -565,7 +566,7 @@ document.addEventListener('keydown',e=>{
     case 'ArrowDown':cursorStep(0,1,0);break;case 'ArrowUp':cursorStep(0,-1,0);break;
     case 'PageUp':stepSlice(1);break;
     case 'PageDown':stepSlice(-1);break;
-    case 'Delete':if(selSet.size){deleteSelection();break;}if(negSpace||(x>=0&&y>=0&&z>=0))undoableSet(x,y,z,32,false);cursorX+=wDir.dx;cursorY+=wDir.dy;cursorZ+=wDir.dz;break;
+    case 'Delete':if(e.shiftKey){if(negSpace||selSet.size||(x>=0&&y>=0&&z>=0)){eraseSelection();cursorX+=wDir.dx;cursorY+=wDir.dy;cursorZ+=wDir.dz;}break;}if(selSet.size){deleteSelection();break;}if(negSpace||(x>=0&&y>=0&&z>=0))undoableSet(x,y,z,32,false);cursorX+=wDir.dx;cursorY+=wDir.dy;cursorZ+=wDir.dz;break;
     case 'Backspace':if(negSpace||(x>=0&&y>=0&&z>=0))undoableSet(x,y,z,32,false);cursorX-=wDir.dx;cursorY-=wDir.dy;cursorZ-=wDir.dz;break;
     default:
       if(e.key.length===1){
